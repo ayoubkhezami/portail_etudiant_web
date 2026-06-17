@@ -15,10 +15,16 @@ import {
   generateQuiz,
 } from "@/lib/ai";
 import {
+  generateMindmap,
+} from "@/lib/ai";
+import {
   getCourseDocuments,
   uploadDocument,
   deleteDocument,
 } from "@/lib/documents";
+import Icon from "@/components/ui/Icon";
+import UploadZone from "@/components/ui/UploadZone";
+import AIResultModal from "@/components/ai/AIResultModal";
 
 function SourcesPanel({
   courses,
@@ -32,7 +38,12 @@ function SourcesPanel({
 }) {
   return (
     <aside className="nlm-panel">
-      <h2 className="h2">Sources</h2>
+      <div className="card-title-icon" style={{ marginBottom: "12px" }}>
+        <span className="ic">
+          <Icon name="layers" size={17} />
+        </span>
+        <h2 className="h2" style={{ margin: 0 }}>Sources</h2>
+      </div>
 
       <label className="label">Cours</label>
       <select
@@ -51,13 +62,11 @@ function SourcesPanel({
 
       <div className="divider"></div>
 
-      <label className="label">Ajouter document</label>
-      <input
-        className="input"
-        type="file"
-        onChange={onUpload}
-        disabled={!selectedCourseId}
-      />
+      <label className="label">
+        <Icon name="upload" size={13} style={{ verticalAlign: "-2px", marginRight: "5px" }} />
+        Ajouter une source
+      </label>
+      <UploadZone onUpload={onUpload} disabled={!selectedCourseId} />
 
       <div className="divider"></div>
 
@@ -76,8 +85,11 @@ function SourcesPanel({
           className={`item ${selectedDocumentId === "" ? "active" : ""}`}
           onClick={() => onDocumentChange("")}
           type="button"
+          style={{ textAlign: "left" }}
         >
-          <div className="item-title">Tous les documents</div>
+          <div className="item-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <Icon name="layers" size={15} /> Tous les documents
+          </div>
           <div className="item-sub">Utiliser toutes les sources du cours</div>
         </button>
 
@@ -93,18 +105,21 @@ function SourcesPanel({
               type="button"
               onClick={() => onDocumentChange(doc.id)}
             >
-              <div className="item-title">{doc.original_filename}</div>
+              <div className="item-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <Icon name="file" size={15} /> {doc.original_filename}
+              </div>
               <div className="item-sub">
-                Type: {doc.file_type} · ID: {doc.id}
+                Type : {doc.file_type} · ID : {doc.id}
               </div>
             </button>
 
             <button
-              className="btn navlink-danger"
-              style={{ marginTop: "8px" }}
+              className="btn btn-danger"
+              style={{ marginTop: "10px" }}
               onClick={() => onDeleteDocument(doc.id)}
               type="button"
             >
+              <Icon name="trash" size={14} />
               Supprimer
             </button>
           </div>
@@ -147,6 +162,7 @@ function ChatCenter({
           disabled={!selectedCourse}
           type="button"
         >
+          <Icon name="plus" size={15} />
           Nouvelle session
         </button>
       </div>
@@ -171,7 +187,8 @@ function ChatCenter({
             type="button"
             onClick={() => onDeleteSession(activeSessionId)}
           >
-            Supprimer session
+            <Icon name="trash" size={13} />
+            Supprimer
           </button>
         )}
       </div>
@@ -179,10 +196,13 @@ function ChatCenter({
       <div className="chat-messages nlm-messages">
         {messages.length === 0 && (
           <div className="empty-chat">
-            <h2 className="h2">Pose une question sur tes documents</h2>
+            <span className="ic">
+              <Icon name="sparkles" size={26} />
+            </span>
+            <h2 className="h2">Posez une question sur vos documents</h2>
             <p className="muted">
-              Exemple : “Résume ce cours”, “Quels sont les points importants ?”,
-              “Prépare-moi un quiz”.
+              Exemple : « Résume ce cours », « Quels sont les points
+              importants ? », « Prépare-moi un quiz ».
             </p>
           </div>
         )}
@@ -228,6 +248,7 @@ function ChatCenter({
   type="submit"
   disabled={!selectedCourse || loading || !question.trim()}
 >
+  <Icon name="send" size={16} />
   Envoyer
 </button>
       </form>
@@ -235,86 +256,58 @@ function ChatCenter({
   );
 }
 
-function StudioPanel({
-  selectedCourseId,
-  selectedDocumentId,
-  result,
-  loading,
-  onSummarize,
-  onKeypoints,
-  onFlashcards,
-  onQuiz,
-}) {
+const STUDIO_ACTIONS = [
+  { key: "summary", label: "Résumé", icon: "summary" },
+  { key: "keypoints", label: "Points clés", icon: "keypoints" },
+  { key: "flashcards", label: "Flashcards", icon: "flashcards" },
+  { key: "quiz", label: "Quiz", icon: "quiz" },
+  { key: "mindmap", label: "Carte mentale", icon: "mindmap" },
+];
+
+function StudioPanel({ selectedCourseId, selectedDocumentId, busy, onAction }) {
   return (
     <aside className="nlm-panel">
-      <h2 className="h2">Studio IA</h2>
+      <div className="card-title-icon" style={{ marginBottom: "10px" }}>
+        <span className="ic">
+          <Icon name="sparkles" size={17} />
+        </span>
+        <h2 className="h2" style={{ margin: 0 }}>Studio IA</h2>
+      </div>
 
-      <p className="muted">
-        Génère des contenus d’étude à partir du cours ou d’un document précis.
+      <p className="muted" style={{ fontSize: "13px", lineHeight: 1.5 }}>
+        Générez des contenus d'étude à partir{" "}
+        {selectedDocumentId ? "du document sélectionné" : "de tout le cours"}.
+        Le résultat s'ouvre dans une fenêtre dédiée.
       </p>
 
-      <div className="quick">
-        <button
-          className="quickbtn"
-          onClick={onSummarize}
-          disabled={!selectedCourseId || loading}
-          type="button"
-        >
-          Résumé
-        </button>
-
-        <button
-          className="quickbtn"
-          onClick={onKeypoints}
-          disabled={!selectedCourseId || loading}
-          type="button"
-        >
-          Points clés
-        </button>
-
-        <button
-          className="quickbtn"
-          onClick={onFlashcards}
-          disabled={!selectedCourseId || loading}
-          type="button"
-        >
-          Flashcards
-        </button>
-
-        <button
-          className="quickbtn"
-          onClick={onQuiz}
-          disabled={!selectedCourseId || loading}
-          type="button"
-        >
-          Quiz
-        </button>
+      <div className="quick" style={{ marginTop: "14px" }}>
+        {STUDIO_ACTIONS.map((action) => (
+          <button
+            key={action.key}
+            className="quickbtn"
+            onClick={() => onAction(action.key)}
+            disabled={!selectedCourseId || busy}
+            type="button"
+          >
+            <span className="qb-ic">
+              <Icon name={action.icon} size={17} />
+            </span>
+            {action.label}
+          </button>
+        ))}
       </div>
 
       <div className="divider"></div>
 
-      <h3 className="h3">Résultat</h3>
-
-      {!result && (
-        <p className="muted">
-          Le résultat des actions IA apparaîtra ici.
-        </p>
-      )}
-
-      {result && (
-        <div className="studio-result">
-          {typeof result === "string" ? (
-            <p>{result}</p>
-          ) : (
-            <pre>{JSON.stringify(result, null, 2)}</pre>
-          )}
-        </div>
-      )}
+      <p className="muted" style={{ fontSize: "12.5px", lineHeight: 1.5 }}>
+        <Icon name="info" size={13} style={{ verticalAlign: "-2px", marginRight: "5px" }} />
+        Sélectionnez une source à gauche pour cibler un document précis.
+      </p>
     </aside>
   );
 }
 
-export default function ChatPage({ courses = [] }) {
+export default function ChatPage({ courses = [], user = null }) {
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
 
@@ -324,7 +317,13 @@ export default function ChatPage({ courses = [] }) {
   const [messages, setMessages] = useState([]);
 
   const [question, setQuestion] = useState("");
-  const [studioResult, setStudioResult] = useState(null);
+  const [aiModal, setAiModal] = useState({
+    open: false,
+    type: null,
+    status: "loading",
+    data: null,
+    error: "",
+  });
 
   const [message, setMessage] = useState("");
   const [kind, setKind] = useState("ok");
@@ -392,7 +391,6 @@ export default function ChatPage({ courses = [] }) {
     setSessions([]);
     setMessages([]);
     setActiveSessionId(null);
-    setStudioResult(null);
 
     if (courseId) {
       await loadDocuments(courseId);
@@ -400,21 +398,17 @@ export default function ChatPage({ courses = [] }) {
     }
   }
 
-  async function handleUpload(e) {
-    const file = e.target.files?.[0];
-
+  // Receives a File from UploadZone; rethrows so the zone can show its error state.
+  async function handleUploadFile(file) {
     if (!file || !selectedCourseId) return;
 
     try {
-      setLoading(true);
       await uploadDocument(Number(selectedCourseId), file);
-      showMessage("Document ajouté avec succès.", "ok");
+      showMessage(`« ${file.name} » ajouté avec succès.`, "ok");
       await loadDocuments(selectedCourseId);
-      e.target.value = "";
     } catch (error) {
-      showMessage(error.message || "Erreur upload document.", "err");
-    } finally {
-      setLoading(false);
+      showMessage(error.message || "Erreur lors de l'import du document.", "err");
+      throw error;
     }
   }
 
@@ -527,41 +521,37 @@ async function handleSend(e) {
 
   async function runStudioAction(action) {
     if (!selectedCourseId) {
-      showMessage("Choisis un cours d'abord.", "err");
+      showMessage("Choisissez un cours d'abord.", "err");
       return;
     }
 
-    try {
-      setLoading(true);
-      setStudioResult(null);
+    // Open the modal immediately in a loading state.
+    setAiModal({ open: true, type: action, status: "loading", data: null, error: "" });
 
-      const courseId = Number(selectedCourseId);
+    const courseId = Number(selectedCourseId);
+
+    try {
       let data;
 
-      if (action === "summary") {
-        data = await summarizeCourse(courseId, aiDocumentId);
-        setStudioResult(data.summary);
-      }
+      if (action === "summary") data = await summarizeCourse(courseId, aiDocumentId);
+      else if (action === "keypoints") data = await getKeypoints(courseId, aiDocumentId);
+      else if (action === "flashcards") data = await generateFlashcards(courseId, aiDocumentId, 10);
+      else if (action === "quiz") data = await generateQuiz(courseId, aiDocumentId, 5);
+      else if (action === "mindmap") data = await generateMindmap(courseId, aiDocumentId);
 
-      if (action === "keypoints") {
-        data = await getKeypoints(courseId, aiDocumentId);
-        setStudioResult(data.keypoints);
-      }
-
-      if (action === "flashcards") {
-        data = await generateFlashcards(courseId, aiDocumentId, 10);
-        setStudioResult(data.flashcards);
-      }
-
-      if (action === "quiz") {
-        data = await generateQuiz(courseId, aiDocumentId, 5);
-        setStudioResult(data.questions);
-      }
+      setAiModal((m) => ({ ...m, status: "done", data }));
     } catch (error) {
-      showMessage(error.message || "Erreur action IA.", "err");
-    } finally {
-      setLoading(false);
+      // No fake JSON: surface a real error state in the modal.
+      setAiModal((m) => ({
+        ...m,
+        status: "error",
+        error: error?.message || "Le service IA est indisponible.",
+      }));
     }
+  }
+
+  function closeAiModal() {
+    setAiModal((m) => ({ ...m, open: false }));
   }
 
   useEffect(() => {
@@ -575,11 +565,12 @@ async function handleSend(e) {
 
   return (
     <section className="page">
-      <div className="page-head">
-        <h1 className="h1">Notebook IA</h1>
-      </div>
-
-      {message && <div className={`toast ${kind}`}>{message}</div>}
+      {message && (
+        <div className={`toast ${kind}`}>
+          <Icon name={kind === "ok" ? "check" : "close"} size={15} />
+          {message}
+        </div>
+      )}
 
       <div className="notebook-layout">
         <SourcesPanel
@@ -589,7 +580,7 @@ async function handleSend(e) {
           selectedDocumentId={selectedDocumentId}
           onCourseChange={handleCourseChange}
           onDocumentChange={(id) => setSelectedDocumentId(String(id))}
-          onUpload={handleUpload}
+          onUpload={handleUploadFile}
           onDeleteDocument={handleDeleteDocument}
         />
 
@@ -610,14 +601,19 @@ async function handleSend(e) {
         <StudioPanel
           selectedCourseId={selectedCourseId}
           selectedDocumentId={selectedDocumentId}
-          result={studioResult}
-          loading={loading}
-          onSummarize={() => runStudioAction("summary")}
-          onKeypoints={() => runStudioAction("keypoints")}
-          onFlashcards={() => runStudioAction("flashcards")}
-          onQuiz={() => runStudioAction("quiz")}
+          busy={aiModal.open && aiModal.status === "loading"}
+          onAction={runStudioAction}
         />
       </div>
+
+      <AIResultModal
+        open={aiModal.open}
+        onClose={closeAiModal}
+        type={aiModal.type}
+        status={aiModal.status}
+        data={aiModal.data}
+        error={aiModal.error}
+      />
     </section>
   );
 }
