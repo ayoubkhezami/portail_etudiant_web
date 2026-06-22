@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import Icon from "@/components/ui/Icon";
 import UploadZone from "@/components/ui/UploadZone";
 import Modal from "@/components/ui/Modal";
@@ -11,50 +11,140 @@ import {
 } from "@/lib/documents";
 import { updateCourse } from "@/lib/courses";
 import { getExercises, saveExercise, deleteExercise } from "@/lib/exercises";
-import { canManageCourse } from "@/lib/permissions";
+import {
+  getCourseEnrollments,
+  teacherAssignStudentToCourse,
+} from "@/lib/enrollments";
+import { getStudents } from "@/lib/users";
+import { canManageCourse, isTeacher } from "@/lib/permissions";
 
 const EMPTY_EX = { title: "", description: "", difficulty: "medium", due_date: "" };
+const EMPTY_META = { title: "", code: "", description: "", is_active: true };
+
+function metaReducer(state, action) {
+  switch (action.type) {
+    case "reset":
+      return action.payload;
+    case "patch":
+      return { ...state, ...action.payload };
+    default:
+      return state;
+  }
+}
 
 export default function CourseManagePage({ course, user, onBack, onSaved }) {
-  const [meta, setMeta] = useState({
-    title: "",
-    code: "",
-    description: "",
-    is_active: true,
-  });
+  const [meta, dispatchMeta] = useReducer(metaReducer, EMPTY_META);
   const [documents, setDocuments] = useState([]);
   const [exercises, setExercises] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [enrollments, setEnrollments] = useState([]);
   const [toast, setToast] = useState(null);
   const [savingMeta, setSavingMeta] = useState(false);
+  const [loadingAssignments, setLoadingAssignments] = useState(false);
+  const [assigningStudentId, setAssigningStudentId] = useState(null);
 
   const [exModalOpen, setExModalOpen] = useState(false);
   const [exForm, setExForm] = useState(EMPTY_EX);
 
   const canManage = canManageCourse(user, course);
+  const canAssignStudents =
+    isTeacher(user) && course && course.teacher_id === user?.id;
 
-  useEffect(() => {
-    if (!course?.id) return;
-    setMeta({
-      title: course.title || "",
-      code: course.code || "",
-      description: course.description || "",
-      is_active: course.is_active ?? true,
-    });
-    loadDocuments();
-    getExercises(course.id).then(setExercises);
-  }, [course?.id]);
+  const enrolledStudentIds = useMemo(
+    () => enrollments.map((enrollment) => Number(enrollment.student_id)),
+    [enrollments]
+  );
 
-  function showToast(text, kind = "ok") {
-    setToast({ text, kind });
-    setTimeout(() => setToast(null), 3500);
-  }
+  const availableStudents = useMemo(() => {
+    return students.filter(
+      (student) => !enrolledStudentIds.includes(Number(student.id))
+    );
+  }, [students, enrolledStudentIds]);
 
-  async function loadDocuments() {
+  const loadDocuments = useCallback(async function loadDocuments() {
     try {
       setDocuments(await getCourseDocuments(course.id));
     } catch {
       setDocuments([]);
     }
+  }, [course?.id]);
+
+  const loadAssignmentData = useCallback(async function loadAssignmentData() {
+    try {
+      setLoadingAssignments(true);
+      const [studentsData, enrollmentsData] = await Promise.all([
+        getStudents(),
+        getCourseEnrollments(course.id),
+      ]);
+      setStudents(studentsData);
+      setEnrollments(enrollmentsData);
+    } catch (err) {
+      showToast(
+        err?.message || "Erreur lors du chargement des étudiants.",
+        "err"
+      );
+    } finally {
+      setLoadingAssignments(false);
+    }
+  }, [course?.id]);
+
+  useEffect(() => {
+    if (!course?.id) return;
+
+    let cancelled = false;
+
+    dispatchMeta({
+      type: "reset",
+      payload: {
+        title: course.title || "",
+        code: course.code || "",
+        description: course.description || "",
+        is_active: course.is_active ?? true,
+      },
+    });
+
+    queueMicrotask(async () => {
+      try {
+        const [documentsData, exercisesData] = await Promise.all([
+          getCourseDocuments(course.id).catch(() => []),
+          getExercises(course.id).catch(() => []),
+        ]);
+
+        if (cancelled) return;
+
+        setDocuments(documentsData);
+        setExercises(exercisesData);
+
+        if (canAssignStudents) {
+          await loadAssignmentData();
+        } else {
+          setStudents([]);
+          setEnrollments([]);
+        }
+      } catch {
+        if (cancelled) return;
+        setDocuments([]);
+        setExercises([]);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    course?.id,
+    course?.title,
+    course?.code,
+    course?.description,
+    course?.is_active,
+    canAssignStudents,
+    loadAssignmentData,
+    loadDocuments,
+  ]);
+
+  function showToast(text, kind = "ok") {
+    setToast({ text, kind });
+    setTimeout(() => setToast(null), 3500);
   }
 
   async function handleSaveMeta(e) {
@@ -118,6 +208,27 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
     showToast("Exercice supprimé.", "ok");
   }
 
+  async function handleAssignStudent(student) {
+    const ok = confirm(
+      `Affecter le cours "${course.title}" à ${student.full_name} ?`
+    );
+    if (!ok) return;
+
+    try {
+      setAssigningStudentId(student.id);
+      const response = await teacherAssignStudentToCourse(student.id, course.id);
+      showToast(
+        response?.message || "Étudiant affecté au cours avec succès.",
+        "ok"
+      );
+      await loadAssignmentData();
+    } catch (err) {
+      showToast(err?.message || "Erreur lors de l'affectation.", "err");
+    } finally {
+      setAssigningStudentId(null);
+    }
+  }
+
   if (!course) {
     return (
       <section className="page">
@@ -142,8 +253,8 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
             <span className="ic"><Icon name="lock" size={28} /></span>
             <h1 className="h2" style={{ margin: 0 }}>Accès restreint</h1>
             <p className="muted">
-              Vous n'avez pas les droits pour gérer ce cours. Seuls
-              l'enseignant responsable et les administrateurs y ont accès.
+              Vous n&apos;avez pas les droits pour gérer ce cours. Seuls
+              l&apos;enseignant responsable et les administrateurs y ont accès.
             </p>
             <button className="btn" onClick={onBack}>
               <Icon name="arrowLeft" size={15} /> Retour au cours
@@ -188,7 +299,9 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
             <input
               className="input"
               value={meta.title}
-              onChange={(e) => setMeta({ ...meta, title: e.target.value })}
+              onChange={(e) =>
+                dispatchMeta({ type: "patch", payload: { title: e.target.value } })
+              }
               required
             />
 
@@ -196,14 +309,21 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
             <input
               className="input"
               value={meta.code}
-              onChange={(e) => setMeta({ ...meta, code: e.target.value })}
+              onChange={(e) =>
+                dispatchMeta({ type: "patch", payload: { code: e.target.value } })
+              }
             />
 
             <label className="label">Description</label>
             <textarea
               className="input textarea"
               value={meta.description}
-              onChange={(e) => setMeta({ ...meta, description: e.target.value })}
+              onChange={(e) =>
+                dispatchMeta({
+                  type: "patch",
+                  payload: { description: e.target.value },
+                })
+              }
               rows={4}
             />
 
@@ -211,7 +331,12 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
               <input
                 type="checkbox"
                 checked={meta.is_active}
-                onChange={(e) => setMeta({ ...meta, is_active: e.target.checked })}
+                onChange={(e) =>
+                  dispatchMeta({
+                    type: "patch",
+                    payload: { is_active: e.target.checked },
+                  })
+                }
               />
               <span>Cours actif</span>
             </label>
@@ -257,6 +382,111 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
         </div>
       </div>
 
+      {canAssignStudents && (
+        <div className="card" style={{ marginTop: "var(--s5)" }}>
+          <div className="card-head">
+            <div className="card-title-icon">
+              <span className="ic"><Icon name="userPlus" size={18} /></span>
+              <h2 className="h2" style={{ margin: 0 }}>Affecter des étudiants</h2>
+            </div>
+            <button className="btn btn-ghost" onClick={loadAssignmentData} disabled={loadingAssignments}>
+              {loadingAssignments ? <span className="spinner" /> : <Icon name="refresh" size={15} />}
+              Rafraîchir
+            </button>
+          </div>
+
+          <p className="muted" style={{ marginTop: 0 }}>
+            Inscrivez de nouveaux étudiants à votre cours sans passer par l&apos;espace administrateur.
+          </p>
+
+          <div className="grid two" style={{ marginTop: "14px" }}>
+            <div>
+              <div className="card" style={{ padding: 0, border: "none", boxShadow: "none", background: "transparent" }}>
+                <div className="card-head">
+                  <div className="card-title-icon">
+                    <span className="ic"><Icon name="users" size={18} /></span>
+                    <h3 className="h3" style={{ margin: 0 }}>Étudiants disponibles</h3>
+                  </div>
+                  <span className="badge badge-muted">{availableStudents.length}</span>
+                </div>
+
+                {loadingAssignments ? (
+                  <div className="loading-row">
+                    <span className="spinner" /> Chargement...
+                  </div>
+                ) : availableStudents.length === 0 ? (
+                  <p className="muted">Tous les étudiants disponibles sont déjà inscrits.</p>
+                ) : (
+                  <div className="listbox">
+                    {availableStudents.map((student) => (
+                      <div className="item" key={student.id}>
+                        <div className="item-title">{student.full_name}</div>
+                        <div className="item-sub">
+                          Email: {student.email} · ID: {student.id}
+                        </div>
+                        <button
+                          className="btn btn-primary"
+                          style={{ marginTop: "10px" }}
+                          onClick={() => handleAssignStudent(student)}
+                          disabled={assigningStudentId === student.id}
+                        >
+                          {assigningStudentId === student.id ? (
+                            <span className="spinner" />
+                          ) : (
+                            <Icon name="plus" size={15} />
+                          )}
+                          Affecter au cours
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="card" style={{ padding: 0, border: "none", boxShadow: "none", background: "transparent" }}>
+                <div className="card-head">
+                  <div className="card-title-icon">
+                    <span className="ic"><Icon name="graduation" size={18} /></span>
+                    <h3 className="h3" style={{ margin: 0 }}>Étudiants déjà inscrits</h3>
+                  </div>
+                  <span className="badge badge-muted">{enrollments.length}</span>
+                </div>
+
+                {loadingAssignments ? (
+                  <div className="loading-row">
+                    <span className="spinner" /> Chargement...
+                  </div>
+                ) : enrollments.length === 0 ? (
+                  <p className="muted">Aucun étudiant n&apos;est encore inscrit à ce cours.</p>
+                ) : (
+                  <div className="listbox">
+                    {enrollments.map((enrollment) => {
+                      const student = students.find(
+                        (item) => Number(item.id) === Number(enrollment.student_id)
+                      );
+
+                      return (
+                        <div className="item" key={enrollment.id}>
+                          <div className="item-title">
+                            {student?.full_name || `Étudiant #${enrollment.student_id}`}
+                          </div>
+                          <div className="item-sub">
+                            {student?.email ? `${student.email} · ` : ""}
+                            Status: {enrollment.status}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Exercises */}
       <div className="card" style={{ marginTop: "var(--s5)" }}>
         <div className="card-head">
@@ -297,7 +527,7 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
 
         <p className="hint" style={{ marginTop: "14px" }}>
           <Icon name="info" size={13} style={{ verticalAlign: "-2px", marginRight: "5px" }} />
-          Les exercices sont enregistrés localement en attendant l'API dédiée.
+          Les exercices sont enregistrés localement en attendant l&apos;API dédiée.
         </p>
       </div>
 
