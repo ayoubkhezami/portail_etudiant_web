@@ -7,17 +7,44 @@ import {
   getCourseEnrollments,
   unenroll,
 } from "@/lib/enrollments";
+import Icon from "@/components/ui/Icon";
+import { isAdmin } from "@/lib/permissions";
+
+function AccessDenied({ onNavigate }) {
+  return (
+    <section className="page">
+      <div className="card">
+        <div className="access-denied">
+          <span className="ic"><Icon name="lock" size={28} /></span>
+          <h1 className="h2" style={{ margin: 0 }}>Accès réservé aux administrateurs</h1>
+          <p className="muted">
+            Cette section permet de gérer les cours, les enseignants et les
+            inscriptions. Elle n'est accessible qu'aux administrateurs.
+          </p>
+          <button className="btn" onClick={() => onNavigate("dashboard")}>
+            <Icon name="arrowLeft" size={15} /> Retour au tableau de bord
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function AdminPageHeader({ onRefresh, onNavigate }) {
   return (
     <div className="page-head">
-      <h1 className="h1">Administration des cours</h1>
+      <p className="page-subtitle" style={{ margin: 0 }}>
+        Gérez les enseignants assignés et les inscriptions des étudiants.
+      </p>
 
       <div className="right">
         <button className="btn" onClick={onRefresh}>
+          <Icon name="refresh" size={16} />
           Rafraîchir
         </button>
 
-        <button className="btn" onClick={() => onNavigate("dashboard")}>
+        <button className="btn btn-ghost" onClick={() => onNavigate("dashboard")}>
+          <Icon name="arrowLeft" size={15} />
           Retour
         </button>
       </div>
@@ -39,7 +66,14 @@ function TeacherCoursesPanel({
 
   return (
     <div className="card">
-      <h2 className="h2">Cours et teacher assigné</h2>
+      <div className="card-head">
+        <div className="card-title-icon">
+          <span className="ic">
+            <Icon name="book" size={18} />
+          </span>
+          <h2 className="h2" style={{ margin: 0 }}>Cours et enseignant assigné</h2>
+        </div>
+      </div>
 
       <label className="label">Cours</label>
       <select
@@ -88,11 +122,12 @@ function TeacherCoursesPanel({
               </div>
 
               <button
-                className="btn navlink-danger"
+                className="btn btn-danger"
                 style={{ marginTop: "10px" }}
                 onClick={() => onUnassignTeacher(selectedCourse)}
               >
-                Retirer ce teacher du cours
+                <Icon name="close" size={14} />
+                Retirer cet enseignant du cours
               </button>
             </div>
           ) : (
@@ -112,10 +147,20 @@ function StudentEnrollmentsPanel({
 }) {
   return (
     <div className="card">
-      <h2 className="h2">Students inscrits au cours</h2>
+      <div className="card-head">
+        <div className="card-title-icon">
+          <span className="ic">
+            <Icon name="users" size={18} />
+          </span>
+          <h2 className="h2" style={{ margin: 0 }}>Étudiants inscrits</h2>
+        </div>
+        {selectedCourseId && (
+          <span className="badge badge-muted">{enrollments.length}</span>
+        )}
+      </div>
 
       {!selectedCourseId && (
-        <p className="muted">Choisis un cours pour voir ses étudiants.</p>
+        <p className="muted">Choisissez un cours pour voir ses étudiants.</p>
       )}
 
       {selectedCourseId && enrollments.length === 0 && (
@@ -135,11 +180,12 @@ function StudentEnrollmentsPanel({
             </div>
 
             <button
-              className="btn navlink-danger"
+              className="btn btn-danger"
               style={{ marginTop: "10px" }}
               onClick={() => onUnenroll(enrollment)}
             >
-              Supprimer ce cours pour cet étudiant
+              <Icon name="trash" size={14} />
+              Désinscrire cet étudiant
             </button>
           </div>
         ))}
@@ -148,7 +194,7 @@ function StudentEnrollmentsPanel({
   );
 }
 
-export default function AdminCoursesPage({ onNavigate }) {
+export default function AdminCoursesPage({ onNavigate, user }) {
   const [users, setUsers] = useState([]);
   const [courses, setCourses] = useState([]);
   const [selectedTeacherId, setSelectedTeacherId] = useState("");
@@ -301,13 +347,26 @@ export default function AdminCoursesPage({ onNavigate }) {
     loadInitialData();
   }, []);
 
+  if (!isAdmin(user)) {
+    return <AccessDenied onNavigate={onNavigate} />;
+  }
+
   return (
     <section className="page">
       <AdminPageHeader onRefresh={loadInitialData} onNavigate={onNavigate} />
 
-      {message && <div className={`toast ${kind}`}>{message}</div>}
+      {message && (
+        <div className={`toast ${kind}`}>
+          <Icon name={kind === "ok" ? "check" : "close"} size={15} />
+          {message}
+        </div>
+      )}
 
-      {loading && <p className="muted">Chargement...</p>}
+      {loading && (
+        <div className="loading-row">
+          <span className="spinner" /> Chargement...
+        </div>
+      )}
 
       <div className="grid two">
         <TeacherCoursesPanel

@@ -7,8 +7,10 @@ import {
   getCourseEnrollments,
   assignStudentToCourse,
 } from "@/lib/enrollments";
+import Icon from "@/components/ui/Icon";
+import { isAdmin } from "@/lib/permissions";
 
-export default function AdminAssignCoursePage({ onNavigate }) {
+export default function AdminAssignCoursePage({ onNavigate, user }) {
   const [users, setUsers] = useState([]);
   const [courses, setCourses] = useState([]);
   const [selectedCourseId, setSelectedCourseId] = useState("");
@@ -126,29 +128,69 @@ export default function AdminAssignCoursePage({ onNavigate }) {
     loadInitialData();
   }, []);
 
+  if (!isAdmin(user)) {
+    return (
+      <section className="page">
+        <div className="card">
+          <div className="access-denied">
+            <span className="ic"><Icon name="lock" size={28} /></span>
+            <h1 className="h2" style={{ margin: 0 }}>Accès réservé aux administrateurs</h1>
+            <p className="muted">
+              L'affectation des cours aux étudiants est réservée aux
+              administrateurs.
+            </p>
+            <button className="btn" onClick={() => onNavigate("dashboard")}>
+              <Icon name="arrowLeft" size={15} /> Retour au tableau de bord
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="page">
       <div className="page-head">
-        <h1 className="h1">Affecter un cours à un étudiant</h1>
+        <p className="page-subtitle" style={{ margin: 0 }}>
+          Inscrivez des étudiants aux cours disponibles.
+        </p>
 
         <div className="right">
           <button className="btn" onClick={loadInitialData}>
+            <Icon name="refresh" size={16} />
             Rafraîchir
           </button>
 
-          <button className="btn" onClick={() => onNavigate("dashboard")}>
+          <button className="btn btn-ghost" onClick={() => onNavigate("dashboard")}>
+            <Icon name="arrowLeft" size={15} />
             Retour
           </button>
         </div>
       </div>
 
-      {message && <div className={`toast ${kind}`}>{message}</div>}
+      {message && (
+        <div className={`toast ${kind}`}>
+          <Icon name={kind === "ok" ? "check" : "close"} size={15} />
+          {message}
+        </div>
+      )}
 
-      {loading && <p className="muted">Chargement...</p>}
+      {loading && (
+        <div className="loading-row">
+          <span className="spinner" /> Chargement...
+        </div>
+      )}
 
       <div className="grid two">
         <div className="card">
-          <h2 className="h2">Choisir un cours</h2>
+          <div className="card-head">
+            <div className="card-title-icon">
+              <span className="ic">
+                <Icon name="book" size={18} />
+              </span>
+              <h2 className="h2" style={{ margin: 0 }}>Choisir un cours</h2>
+            </div>
+          </div>
 
           <label className="label">Cours</label>
           <select
@@ -191,11 +233,21 @@ export default function AdminAssignCoursePage({ onNavigate }) {
         </div>
 
         <div className="card">
-          <h2 className="h2">Étudiants sans ce cours</h2>
+          <div className="card-head">
+            <div className="card-title-icon">
+              <span className="ic">
+                <Icon name="userPlus" size={18} />
+              </span>
+              <h2 className="h2" style={{ margin: 0 }}>Étudiants disponibles</h2>
+            </div>
+            {selectedCourseId && (
+              <span className="badge badge-muted">{availableStudents.length}</span>
+            )}
+          </div>
 
           {!selectedCourseId && (
             <p className="muted">
-              Choisis un cours pour afficher les étudiants non inscrits.
+              Choisissez un cours pour afficher les étudiants non inscrits.
             </p>
           )}
 
@@ -219,6 +271,7 @@ export default function AdminAssignCoursePage({ onNavigate }) {
                   style={{ marginTop: "10px" }}
                   onClick={() => handleAssignStudent(student)}
                 >
+                  <Icon name="plus" size={15} />
                   Affecter ce cours
                 </button>
               </div>

@@ -1,10 +1,13 @@
+import Icon from "@/components/ui/Icon";
+
 export default function Footer() {
   return (
     <footer className="footer">
-      <div className="muted">
-        © Portail Étudiant Intelligent 
+      <div className="footer-brand">
+        <Icon name="graduation" size={15} />
+        <span>© Portail Étudiant Intelligent</span>
       </div>
-      <div className="muted">v1</div>
+      <div>v1.0</div>
     </footer>
   );
 }
