@@ -327,7 +327,6 @@ body {
 }
 
 .content-inner {
-  max-width: 1280px;
   width: 100%;
   margin: 0 auto;
 }
@@ -672,7 +671,8 @@ body {
 }
 
 .label {
-  display: block;
+  display: flex;
+  align-items: center;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -1044,6 +1044,46 @@ select.input,
   padding: var(--s5);
 }
 
+/* ---- Chat page = fixed-height workspace; each column scrolls on its own ---- */
+.content:has(.page-chat) {
+  overflow: hidden; /* the page itself doesn't scroll */
+}
+.content-inner:has(.page-chat) {
+  height: 100%;
+}
+
+.page-chat {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.page-chat .notebook-layout {
+  flex: 1;
+  min-height: 0;
+}
+
+.page-chat .nlm-panel,
+.page-chat .nlm-chat {
+  height: 100%;
+  min-height: 0;
+}
+
+/* Side panels: header stays put, the panel body slides on its own */
+.page-chat .nlm-panel {
+  overflow-y: auto;
+}
+
+/* Chat column: header + composer fixed, only the messages slide */
+.page-chat .nlm-chat {
+  overflow: hidden;
+}
+.page-chat .nlm-messages {
+  flex: 1;
+  min-height: 0;
+}
+
 .chat-head {
   display: flex;
   align-items: center;
@@ -1227,6 +1267,356 @@ select.input,
   font-family: inherit;
 }
 
+/* Studio IA — saved generations history */
+.studio-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.studio-history-item {
+  position: relative;
+  border: 1px solid var(--stroke);
+  background: var(--surface);
+  border-radius: var(--radius);
+  color: var(--text);
+  overflow: hidden;
+  transition: background 0.14s ease, border-color 0.14s ease,
+    box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+/* left accent strip, colored per type */
+.studio-history-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent, var(--primary));
+  opacity: 0.85;
+  z-index: 1;
+}
+
+.studio-history-item:hover {
+  background: var(--surface-2);
+  border-color: var(--accent, var(--primary-ring));
+  box-shadow: var(--shadow-sm);
+  transform: translateX(2px);
+}
+
+/* clickable region that opens the saved generation */
+.shi-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 10px 12px;
+  padding-right: 14px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shi-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--accent, var(--primary-2));
+  background: color-mix(in srgb, var(--accent, var(--primary)) 18%, transparent);
+}
+
+/* delete chip — floats at the right, revealed on hover/focus */
+.shi-del {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--stroke-strong);
+  background: rgba(13, 20, 36, 0.92);
+  color: var(--muted-2);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.studio-history-item:hover .shi-del,
+.studio-history-item:focus-within .shi-del {
+  opacity: 1;
+}
+.shi-del:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(255, 77, 109, 0.4);
+}
+
+.shi-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.shi-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shi-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted-2);
+  margin-top: 2px;
+}
+
+.shi-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  flex-shrink: 0;
+}
+
+/* Per-type accent colors */
+.shi-summary { --accent: var(--primary); }
+.shi-keypoints { --accent: var(--success); }
+.shi-flashcards { --accent: var(--primary-2); }
+.shi-quiz { --accent: var(--warning); }
+.shi-mindmap { --accent: #B98BFF; }
+
+/* ============================================================
+   Markdown typography (.md) — chat + AI results
+   ============================================================ */
+.md {
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--text);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.md > *:first-child {
+  margin-top: 0;
+}
+.md > *:last-child {
+  margin-bottom: 0;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  line-height: 1.3;
+  font-weight: 750;
+  margin: 1.4em 0 0.6em;
+}
+
+.md h1 {
+  font-size: 1.5em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--stroke);
+}
+.md h2 {
+  font-size: 1.28em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--stroke);
+}
+.md h3 {
+  font-size: 1.12em;
+}
+.md h4 {
+  font-size: 1em;
+  color: var(--muted);
+}
+
+.md p {
+  margin: 0.7em 0;
+}
+
+.md a {
+  color: var(--primary-2);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(65, 214, 255, 0.35);
+}
+.md a:hover {
+  border-bottom-color: var(--primary-2);
+}
+
+.md strong {
+  font-weight: 750;
+  color: #fff;
+}
+
+.md ul,
+.md ol {
+  margin: 0.6em 0;
+  padding-left: 1.5em;
+}
+
+.md li {
+  margin: 0.3em 0;
+}
+
+.md li::marker {
+  color: var(--primary-2);
+}
+
+.md ul ul,
+.md ol ol,
+.md ul ol,
+.md ol ul {
+  margin: 0.2em 0;
+}
+
+/* Task lists (GFM) */
+.md li input[type="checkbox"] {
+  margin-right: 8px;
+  accent-color: var(--primary);
+}
+
+.md blockquote {
+  margin: 0.9em 0;
+  padding: 0.4em 1em;
+  border-left: 3px solid var(--primary-ring);
+  background: var(--primary-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--muted);
+}
+.md blockquote p {
+  margin: 0.3em 0;
+}
+
+.md hr {
+  border: 0;
+  height: 1px;
+  background: var(--stroke);
+  margin: 1.4em 0;
+}
+
+/* Inline code (not inside a pre block) */
+.md :not(pre) > code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.15em 0.42em;
+  border-radius: 6px;
+  background: rgba(124, 92, 255, 0.16);
+  border: 1px solid var(--stroke);
+  color: #d9d2ff;
+  white-space: break-spaces;
+}
+
+/* Code blocks */
+.md pre {
+  margin: 0.9em 0;
+  padding: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--stroke-strong);
+  background: #0d1117;
+  overflow: hidden;
+}
+
+.md pre code {
+  display: block;
+  overflow-x: auto;
+  padding: 14px 16px;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  background: transparent;
+  border: 0;
+}
+
+/* Tables */
+.md-table-wrap {
+  margin: 1em 0;
+  overflow-x: auto;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+}
+
+.md table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13.5px;
+}
+
+.md th,
+.md td {
+  padding: 9px 13px;
+  text-align: left;
+  border-bottom: 1px solid var(--stroke);
+  border-right: 1px solid var(--stroke);
+  vertical-align: top;
+}
+
+.md th:last-child,
+.md td:last-child {
+  border-right: 0;
+}
+
+.md thead th {
+  background: var(--surface-2);
+  font-weight: 700;
+  color: #fff;
+  position: sticky;
+  top: 0;
+}
+
+.md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.md td ul,
+.md td ol {
+  margin: 0;
+  padding-left: 1.1em;
+}
+
+/* KaTeX: let long display equations scroll instead of overflowing */
+.md .katex-display {
+  margin: 0.9em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+.md img {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+}
+
+/* User messages stay plain text but keep their line breaks. */
+.bubble-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Markdown inside chat bubbles is a touch tighter */
+.bubble .md {
+  font-size: 14px;
+}
+.bubble .md h1 { font-size: 1.35em; }
+.bubble .md h2 { font-size: 1.2em; }
+
 @media (max-width: 1180px) {
   .notebook-layout {
     grid-template-columns: 1fr;
@@ -1235,6 +1625,27 @@ select.input,
   .nlm-panel,
   .nlm-chat {
     min-height: auto;
+  }
+
+  /* Stacked columns can't share one viewport — fall back to page scroll. */
+  .content:has(.page-chat) {
+    overflow-y: auto;
+  }
+  .content-inner:has(.page-chat) {
+    height: auto;
+  }
+  .page-chat {
+    height: auto;
+    display: block;
+  }
+  .page-chat .nlm-panel,
+  .page-chat .nlm-chat {
+    height: auto;
+    min-height: auto;
+    overflow: visible;
+  }
+  .page-chat .nlm-messages {
+    min-height: 360px;
   }
 }
 
@@ -1646,6 +2057,22 @@ select.input,
   flex-shrink: 0;
 }
 
+/* Selectable source rows (chat Sources panel) */
+.doc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  cursor: pointer;
+}
+
+.doc-check {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
 /* Access-denied state */
 .access-denied {
   display: grid;
@@ -1830,7 +2257,7 @@ select.input,
 }
 
 .sidebar.collapsed {
-  width: 78px;
+  width: 96px;
   padding-left: var(--s3);
   padding-right: var(--s3);
 }
@@ -2391,38 +2818,196 @@ select.input,
 }
 
 /* Mindmap */
-.mindmap,
-.mm-children {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* ============================================================
+   Interactive radial mind map (React Flow)
+   ============================================================ */
+.xl-modal {
+  width: min(1120px, 100%);
 }
 
-.mm-children {
-  margin-left: var(--s4);
-  padding-left: var(--s4);
-  border-left: 2px solid var(--stroke-strong);
+.mindmap-flow {
+  height: min(72vh, 640px);
+  width: 100%;
+  border-radius: var(--radius);
+  border: 1px solid var(--stroke);
+  overflow: hidden;
+  background:
+    radial-gradient(900px 600px at 50% 45%, rgba(124, 92, 255, 0.10), transparent 60%),
+    linear-gradient(180deg, rgba(7, 10, 18, 0.6), rgba(11, 18, 32, 0.6));
 }
 
-.mm-node {
-  margin: 6px 0;
+/* Canvas surface should be transparent so our gradient shows through. */
+.mindmap-flow .react-flow,
+.mindmap-flow .react-flow__renderer,
+.mindmap-flow .react-flow__pane {
+  background: transparent;
 }
 
-.mm-label {
-  display: inline-block;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--surface-2);
+/* Animated dashed flow on edges */
+.mindmap-flow .react-flow__edge.animated .mind-edge {
+  stroke-dasharray: 6 7;
+  animation: mindDash 0.7s linear infinite;
+  opacity: 0.9;
+}
+@keyframes mindDash {
+  to {
+    stroke-dashoffset: -13;
+  }
+}
+
+/* ---- Node cards (dark glassmorphism, depth-based) ---- */
+.mind-node {
+  position: relative;
+  min-width: 132px;
+  max-width: 230px;
+  padding: 12px 15px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.04));
   border: 1px solid var(--stroke-strong);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  text-align: center;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  --node-accent: #7C5CFF;
+}
+
+.mind-node:hover {
+  transform: translateY(-2px);
+  border-color: var(--node-accent);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--node-accent);
+}
+
+.mind-node::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  padding: 1px;
+  background: linear-gradient(140deg, var(--node-accent), transparent 60%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.mind-node-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.85);
+  margin-bottom: 4px;
+}
+
+.mind-node-label {
   font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+/* Depth accents + scale */
+.mind-node.is-root {
+  --node-accent: #7C5CFF;
+  min-width: 168px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, rgba(124, 92, 255, 0.55), rgba(65, 214, 255, 0.32));
+  border-color: rgba(124, 92, 255, 0.7);
+}
+.mind-node.is-root .mind-node-label {
+  font-size: 16px;
+  font-weight: 800;
+}
+.mind-node.depth-1 { --node-accent: #41D6FF; }
+.mind-node.depth-2 { --node-accent: #2DE38A; }
+.mind-node.depth-3 { --node-accent: #FFB13C; }
+.mind-node.depth-4 { --node-accent: #B98BFF; }
+
+.mind-node.depth-2 .mind-node-label,
+.mind-node.depth-3 .mind-node-label,
+.mind-node.depth-4 .mind-node-label {
+  font-size: 12px;
   font-weight: 600;
 }
 
-.mm-node.root > .mm-label {
-  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+/* Collapse / expand pill */
+.mind-toggle {
+  position: absolute;
+  bottom: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--node-accent);
+  background: #0d1424;
   color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.14s ease, background 0.14s ease;
+  z-index: 2;
+}
+.mind-toggle:hover {
+  transform: translateX(-50%) scale(1.12);
+  background: var(--node-accent);
+}
+
+/* Hide handles (edges float from node centers) */
+.mind-handle {
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
   border: 0;
-  font-weight: 750;
+  pointer-events: none;
+}
+
+/* ---- Controls + MiniMap (dark theme) ---- */
+.mindmap-flow .react-flow__controls {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--stroke-strong);
+}
+.mindmap-flow .react-flow__controls-button {
+  background: rgba(15, 22, 38, 0.92);
+  border-bottom: 1px solid var(--stroke);
+  color: var(--text);
+  fill: var(--text);
+}
+.mindmap-flow .react-flow__controls-button:hover {
+  background: var(--surface-3);
+}
+.mindmap-flow .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.mindmap-flow .react-flow__minimap {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--stroke-strong);
+  background: rgba(10, 15, 28, 0.85);
+}
+
+.mindmap-flow .react-flow__attribution {
+  background: transparent;
+  font-size: 10px;
+}
+.mindmap-flow .react-flow__attribution a {
+  color: var(--muted-2);
 }
 
 /* ============================================================

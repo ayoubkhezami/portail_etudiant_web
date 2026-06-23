@@ -14,6 +14,7 @@ import {
   generateMindmap,
 } from "@/lib/ai";
 import { canManageCourse, isStudent } from "@/lib/permissions";
+import { getCachedAI, setCachedAI, clearCourseAICache } from "@/lib/aiCache";
 
 const AI_ACTIONS = [
   { key: "summary", label: "Résumé", icon: "summary" },
@@ -39,6 +40,7 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
     status: "loading",
     data: null,
     error: "",
+    cached: false,
   });
 
   const canManage = canManageCourse(user, course);
@@ -61,6 +63,7 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
   async function handleStudentUpload(file) {
     try {
       await uploadDocument(course.id, file);
+      clearCourseAICache(course.id); // documents changed → stale AI results
       setToast({ kind: "ok", text: `« ${file.name} » déposé avec succès.` });
       await loadDocuments();
     } catch (err) {
@@ -69,8 +72,17 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
     }
   }
 
-  async function runAI(type) {
-    setAiModal({ open: true, type, status: "loading", data: null, error: "" });
+  async function runAI(type, force = false) {
+    // Serve from cache unless a fresh run was explicitly requested.
+    if (!force) {
+      const hit = getCachedAI(course.id, null, type);
+      if (hit) {
+        setAiModal({ open: true, type, status: "done", data: hit.data, error: "", cached: true });
+        return;
+      }
+    }
+
+    setAiModal({ open: true, type, status: "loading", data: null, error: "", cached: false });
     try {
       let data;
       if (type === "summary") data = await summarizeCourse(course.id, null);
@@ -78,7 +90,8 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
       else if (type === "flashcards") data = await generateFlashcards(course.id, null, 10);
       else if (type === "quiz") data = await generateQuiz(course.id, null, 5);
       else if (type === "mindmap") data = await generateMindmap(course.id, null);
-      setAiModal((m) => ({ ...m, status: "done", data }));
+      setCachedAI(course.id, null, type, data);
+      setAiModal((m) => ({ ...m, status: "done", data, cached: false }));
     } catch (err) {
       setAiModal((m) => ({
         ...m,
@@ -280,6 +293,8 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
         status={aiModal.status}
         data={aiModal.data}
         error={aiModal.error}
+        cached={aiModal.cached}
+        onRegenerate={() => runAI(aiModal.type, true)}
       />
     </section>
   );

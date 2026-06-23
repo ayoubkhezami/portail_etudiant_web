@@ -43,7 +43,13 @@ export default function Modal({
   if (!open || typeof document === "undefined") return null;
 
   const sizeClass =
-    size === "sm" ? "small-modal" : size === "lg" ? "large-modal" : "";
+    size === "sm"
+      ? "small-modal"
+      : size === "lg"
+      ? "large-modal"
+      : size === "xl"
+      ? "xl-modal"
+      : "";
 
   return createPortal(
     <div

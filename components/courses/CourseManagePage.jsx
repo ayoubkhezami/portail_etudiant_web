@@ -11,6 +11,7 @@ import {
 } from "@/lib/documents";
 import { updateCourse } from "@/lib/courses";
 import { getExercises, saveExercise, deleteExercise } from "@/lib/exercises";
+import { clearCourseAICache } from "@/lib/aiCache";
 import {
   getCourseEnrollments,
   teacherAssignStudentToCourse,
@@ -169,6 +170,7 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
   async function handleUpload(file) {
     try {
       await uploadDocument(course.id, file);
+      clearCourseAICache(course.id); // documents changed → stale AI results
       showToast(`« ${file.name} » importé.`, "ok");
       await loadDocuments();
     } catch (err) {
@@ -181,6 +183,7 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
     if (!confirm("Supprimer ce document ?")) return;
     try {
       await deleteDocument(id);
+      clearCourseAICache(course.id); // documents changed → stale AI results
       showToast("Document supprimé.", "ok");
       await loadDocuments();
     } catch (err) {
