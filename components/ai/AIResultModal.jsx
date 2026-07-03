@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Modal from "@/components/ui/Modal";
 import Icon from "@/components/ui/Icon";
+import Markdown from "@/components/ui/Markdown";
+import Mindmap from "@/components/ai/Mindmap";
 
 const META = {
   summary: { title: "Résumé du cours", icon: "summary" },
@@ -241,26 +243,18 @@ function Keypoints({ points }) {
   );
 }
 
-function MindmapNode({ node, root = false }) {
-  const label = node.title ?? node.label ?? node.name ?? node.text ?? "";
-  const children = node.children || node.nodes || node.branches || [];
-  return (
-    <li className={`mm-node ${root ? "root" : ""}`}>
-      <span className="mm-label">{label}</span>
-      {Array.isArray(children) && children.length > 0 && (
-        <ul className="mm-children">
-          {children.map((c, i) => (
-            <MindmapNode key={i} node={typeof c === "string" ? { title: c } : c} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
 /* ---------- main ---------- */
 
-export default function AIResultModal({ open, onClose, type, status, data, error }) {
+export default function AIResultModal({
+  open,
+  onClose,
+  type,
+  status,
+  data,
+  error,
+  cached = false,
+  onRegenerate,
+}) {
   const meta = META[type] || { title: "Résultat IA", icon: "sparkles" };
 
   function renderBody() {
@@ -304,35 +298,27 @@ export default function AIResultModal({ open, onClose, type, status, data, error
     if (type === "summary") {
       const text = plainText(data, "summary", "text", "content");
       if (text) {
-        return (
-          <div className="ai-prose">
-            {text.split(/\n{2,}/).map((para, i) => (
-              <p key={i}>{para}</p>
-            ))}
-          </div>
-        );
+        return <Markdown>{text}</Markdown>;
       }
     }
     if (type === "mindmap") {
       const root =
-        data?.mindmap || data?.root || (data?.title ? data : null);
+        data?.mindmap ||
+        data?.root ||
+        (data?.title || data?.children || data?.nodes || data?.branches ? data : null);
       if (root && (root.children || root.nodes || root.branches)) {
-        return (
-          <ul className="mindmap">
-            <MindmapNode node={root} root />
-          </ul>
-        );
+        return <Mindmap root={root} />;
       }
       const text = plainText(data, "mindmap", "text", "content");
       if (text) {
-        return <div className="ai-prose"><p>{text}</p></div>;
+        return <Markdown>{text}</Markdown>;
       }
     }
 
     // Unknown shape — show readable text if we have any, never raw JSON.
     const fallback = plainText(data, "summary", "text", "content", "message");
     if (fallback) {
-      return <div className="ai-prose"><p>{fallback}</p></div>;
+      return <Markdown>{fallback}</Markdown>;
     }
 
     return (
@@ -354,11 +340,19 @@ export default function AIResultModal({ open, onClose, type, status, data, error
       onClose={onClose}
       title={meta.title}
       icon={meta.icon}
-      size="lg"
+      subtitle={status === "done" && cached ? "Résultat enregistré" : undefined}
+      size={type === "mindmap" ? "xl" : "lg"}
       footer={
-        <button className="btn" onClick={onClose}>
-          Fermer
-        </button>
+        <>
+          {status === "done" && onRegenerate && (
+            <button className="btn btn-ghost" onClick={onRegenerate} style={{ marginRight: "auto" }}>
+              <Icon name="rotate" size={15} /> Régénérer
+            </button>
+          )}
+          <button className="btn" onClick={onClose}>
+            Fermer
+          </button>
+        </>
       }
     >
       {renderBody()}
