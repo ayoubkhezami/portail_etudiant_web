@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   getChatSessions,
   createChatSession,
@@ -22,6 +22,7 @@ import {
   uploadDocument,
   deleteDocument,
 } from "@/lib/documents";
+import { isAdmin, isTeacher, isStudent } from "@/lib/permissions";
 import Icon from "@/components/ui/Icon";
 import UploadZone from "@/components/ui/UploadZone";
 import AIResultModal from "@/components/ai/AIResultModal";
@@ -31,6 +32,7 @@ function SourcesPanel({
   selectedCourseId,
   documents,
   selectedDocumentId,
+  canManageDocuments,
   onCourseChange,
   onDocumentChange,
   onUpload,
@@ -62,13 +64,17 @@ function SourcesPanel({
 
       <div className="divider"></div>
 
-      <label className="label">
-        <Icon name="upload" size={13} style={{ verticalAlign: "-2px", marginRight: "5px" }} />
-        Ajouter une source
-      </label>
-      <UploadZone onUpload={onUpload} disabled={!selectedCourseId} />
+      {canManageDocuments && (
+        <>
+          <label className="label">
+            <Icon name="upload" size={13} style={{ verticalAlign: "-2px", marginRight: "5px" }} />
+            Ajouter une source
+          </label>
+          <UploadZone onUpload={onUpload} disabled={!selectedCourseId} />
 
-      <div className="divider"></div>
+          <div className="divider"></div>
+        </>
+      )}
 
       <h3 className="h3">Documents du cours</h3>
 
@@ -113,15 +119,17 @@ function SourcesPanel({
               </div>
             </button>
 
-            <button
-              className="btn btn-danger"
-              style={{ marginTop: "10px" }}
-              onClick={() => onDeleteDocument(doc.id)}
-              type="button"
-            >
-              <Icon name="trash" size={14} />
-              Supprimer
-            </button>
+            {canManageDocuments && (
+              <button
+                className="btn btn-danger"
+                style={{ marginTop: "10px" }}
+                onClick={() => onDeleteDocument(doc.id)}
+                type="button"
+              >
+                <Icon name="trash" size={14} />
+                Supprimer
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -141,6 +149,7 @@ function ChatCenter({
   onDeleteSession,
   onQuestionChange,
   onSend,
+  canAskQuestions,
 }) {
   return (
     <main className="nlm-chat">
@@ -233,20 +242,26 @@ function ChatCenter({
         )}
       </div>
 
+      {!canAskQuestions && (
+        <p className="muted" style={{ marginTop: "10px" }}>
+          Aucun document commentable n&apos;est disponible pour ce cours.
+        </p>
+      )}
+
       <form className="chat-input" onSubmit={onSend}>
       <textarea
   className="input textarea"
   placeholder="Pose une question sur le cours..."
   value={question}
   onChange={(e) => onQuestionChange(e.target.value)}
-  disabled={!selectedCourse || loading}
+  disabled={!selectedCourse || loading || !canAskQuestions}
   rows={2}
 />
 
        <button
   className="btn btn-primary"
   type="submit"
-  disabled={!selectedCourse || loading || !question.trim()}
+  disabled={!selectedCourse || loading || !question.trim() || !canAskQuestions}
 >
   <Icon name="send" size={16} />
   Envoyer
@@ -275,9 +290,9 @@ function StudioPanel({ selectedCourseId, selectedDocumentId, busy, onAction }) {
       </div>
 
       <p className="muted" style={{ fontSize: "13px", lineHeight: 1.5 }}>
-        Générez des contenus d'étude à partir{" "}
+        Générez des contenus d&apos;étude à partir{" "}
         {selectedDocumentId ? "du document sélectionné" : "de tout le cours"}.
-        Le résultat s'ouvre dans une fenêtre dédiée.
+        Le résultat s&apos;ouvre dans une fenêtre dédiée.
       </p>
 
       <div className="quick" style={{ marginTop: "14px" }}>
@@ -307,7 +322,7 @@ function StudioPanel({ selectedCourseId, selectedDocumentId, busy, onAction }) {
   );
 }
 
-export default function ChatPage({ courses = [], user = null }) {
+export default function ChatPage({ courses = [], user = null, initialDocumentId = "" }) {
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
 
@@ -334,15 +349,30 @@ export default function ChatPage({ courses = [], user = null }) {
       (course) => String(course.id) === String(selectedCourseId)
     );
   }, [courses, selectedCourseId]);
+  const canManageDocuments =
+    isAdmin(user) || (isTeacher(user) && selectedCourse?.teacher_id === user?.id);
+
+  const visibleDocuments = useMemo(() => {
+    if (!isStudent(user)) return documents;
+    return documents.filter((doc) => doc.can_comment !== false);
+  }, [documents, user]);
+
+  const canAskQuestions = !isStudent(user) || visibleDocuments.length > 0;
 
   const aiDocumentId = selectedDocumentId ? Number(selectedDocumentId) : null;
+  const activeDocumentIds = useMemo(() => {
+    if (aiDocumentId) {
+      return [aiDocumentId];
+    }
+    return visibleDocuments.map((doc) => Number(doc.id)).filter(Boolean);
+  }, [aiDocumentId, visibleDocuments]);
 
   function showMessage(text, type = "ok") {
     setKind(type);
     setMessage(text);
   }
 
-  async function loadDocuments(courseId) {
+  const loadDocuments = useCallback(async (courseId) => {
     if (!courseId) {
       setDocuments([]);
       return;
@@ -354,9 +384,19 @@ export default function ChatPage({ courses = [], user = null }) {
     } catch (error) {
       showMessage(error.message || "Erreur chargement documents.", "err");
     }
-  }
+  }, []);
 
-  async function loadSessions(courseId = selectedCourseId) {
+  useEffect(() => {
+    if (!initialDocumentId || !selectedCourseId) return;
+    const exists = visibleDocuments.some(
+      (doc) => String(doc.id) === String(initialDocumentId)
+    );
+    if (exists) {
+      setSelectedDocumentId(String(initialDocumentId));
+    }
+  }, [initialDocumentId, selectedCourseId, visibleDocuments]);
+
+  const loadSessions = useCallback(async (courseId) => {
     try {
       const data = await getChatSessions();
 
@@ -368,7 +408,7 @@ export default function ChatPage({ courses = [], user = null }) {
     } catch (error) {
       showMessage(error.message || "Erreur chargement sessions.", "err");
     }
-  }
+  }, []);
 
   async function loadSessionHistory(sessionId) {
     if (!sessionId) return;
@@ -502,7 +542,11 @@ async function handleSend(e) {
       },
     ]);
 
-    const response = await sendAIChatMessage(sessionId, text);
+    const response = await sendAIChatMessage(
+      sessionId,
+      text,
+      activeDocumentIds.length > 0 ? activeDocumentIds : null
+    );
 
     setMessages((prev) => [
       ...prev,
@@ -533,11 +577,11 @@ async function handleSend(e) {
     try {
       let data;
 
-      if (action === "summary") data = await summarizeCourse(courseId, aiDocumentId);
-      else if (action === "keypoints") data = await getKeypoints(courseId, aiDocumentId);
-      else if (action === "flashcards") data = await generateFlashcards(courseId, aiDocumentId, 10);
-      else if (action === "quiz") data = await generateQuiz(courseId, aiDocumentId, 5);
-      else if (action === "mindmap") data = await generateMindmap(courseId, aiDocumentId);
+      if (action === "summary") data = await summarizeCourse(courseId, activeDocumentIds);
+      else if (action === "keypoints") data = await getKeypoints(courseId, activeDocumentIds);
+      else if (action === "flashcards") data = await generateFlashcards(courseId, activeDocumentIds, 10);
+      else if (action === "quiz") data = await generateQuiz(courseId, activeDocumentIds, 5);
+      else if (action === "mindmap") data = await generateMindmap(courseId, activeDocumentIds);
 
       setAiModal((m) => ({ ...m, status: "done", data }));
     } catch (error) {
@@ -561,7 +605,7 @@ async function handleSend(e) {
       loadDocuments(firstCourse.id);
       loadSessions(firstCourse.id);
     }
-  }, [courses]);
+  }, [courses, loadDocuments, loadSessions, selectedCourseId]);
 
   return (
     <section className="page">
@@ -576,8 +620,9 @@ async function handleSend(e) {
         <SourcesPanel
           courses={courses}
           selectedCourseId={selectedCourseId}
-          documents={documents}
+          documents={visibleDocuments}
           selectedDocumentId={selectedDocumentId}
+          canManageDocuments={canManageDocuments}
           onCourseChange={handleCourseChange}
           onDocumentChange={(id) => setSelectedDocumentId(String(id))}
           onUpload={handleUploadFile}
@@ -596,6 +641,7 @@ async function handleSend(e) {
           onDeleteSession={handleDeleteSession}
           onQuestionChange={setQuestion}
           onSend={handleSend}
+          canAskQuestions={canAskQuestions}
         />
 
         <StudioPanel

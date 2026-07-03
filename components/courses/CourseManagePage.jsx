@@ -8,6 +8,7 @@ import {
   getCourseDocuments,
   uploadDocument,
   deleteDocument,
+  updateDocumentPermissions,
 } from "@/lib/documents";
 import { updateCourse } from "@/lib/courses";
 import { getExercises, saveExercise, deleteExercise } from "@/lib/exercises";
@@ -42,6 +43,10 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
   const [savingMeta, setSavingMeta] = useState(false);
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [assigningStudentId, setAssigningStudentId] = useState(null);
+  const [permissionModalOpen, setPermissionModalOpen] = useState(false);
+  const [selectedDocument, setSelectedDocument] = useState(null);
+  const [permissionDraft, setPermissionDraft] = useState(null);
+  const [savingPermissions, setSavingPermissions] = useState(false);
 
   const [exModalOpen, setExModalOpen] = useState(false);
   const [exForm, setExForm] = useState(EMPTY_EX);
@@ -60,6 +65,74 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
       (student) => !enrolledStudentIds.includes(Number(student.id))
     );
   }, [students, enrolledStudentIds]);
+
+  function toDatetimeLocal(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const offset = date.getTimezoneOffset();
+    return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
+  }
+
+  function fromDatetimeLocal(value) {
+    return value ? new Date(value).toISOString() : null;
+  }
+
+  function openPermissionsModal(doc) {
+    setSelectedDocument(doc);
+    setPermissionDraft({
+      can_download: doc.can_download ?? true,
+      can_view: doc.can_view ?? true,
+      can_comment: doc.can_comment ?? true,
+      can_share: doc.can_share ?? false,
+      can_print: doc.can_print ?? false,
+      is_published: doc.is_published ?? true,
+      available_from: toDatetimeLocal(doc.available_from),
+      available_until: toDatetimeLocal(doc.available_until),
+      restricted_to_enrolled_students:
+        doc.restricted_to_enrolled_students ?? true,
+    });
+    setPermissionModalOpen(true);
+  }
+
+  function closePermissionsModal() {
+    setPermissionModalOpen(false);
+    setSelectedDocument(null);
+    setPermissionDraft(null);
+  }
+
+  function updatePermissionDraft(field, value) {
+    setPermissionDraft((prev) => (prev ? { ...prev, [field]: value } : prev));
+  }
+
+  async function handleSavePermissions(e) {
+    e.preventDefault();
+    if (!selectedDocument || !permissionDraft) return;
+
+    setSavingPermissions(true);
+    try {
+      const response = await updateDocumentPermissions(selectedDocument.id, {
+        can_download: permissionDraft.can_download,
+        can_view: permissionDraft.can_view,
+        can_comment: permissionDraft.can_comment,
+        can_share: permissionDraft.can_share,
+        can_print: permissionDraft.can_print,
+        is_published: permissionDraft.is_published,
+        available_from: fromDatetimeLocal(permissionDraft.available_from),
+        available_until: fromDatetimeLocal(permissionDraft.available_until),
+        restricted_to_enrolled_students:
+          permissionDraft.restricted_to_enrolled_students,
+      });
+
+      showToast(response?.message || "Permissions mises à jour.", "ok");
+      closePermissionsModal();
+      await loadDocuments();
+    } catch (err) {
+      showToast(err?.message || "Erreur de mise à jour des permissions.", "err");
+    } finally {
+      setSavingPermissions(false);
+    }
+  }
 
   const loadDocuments = useCallback(async function loadDocuments() {
     try {
@@ -365,22 +438,180 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
               <p className="muted">Aucun document. Importez-en un ci-dessus.</p>
             )}
             {documents.map((doc) => (
-              <div className="item" key={doc.id} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <span className="doc-ic"><Icon name="file" size={16} /></span>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="item-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {doc.original_filename}
+              <div className="item" key={doc.id}>
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                  <span className="doc-ic"><Icon name="file" size={16} /></span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      className="item-title"
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {doc.original_filename}
+                    </div>
+                    <div className="item-sub">Type : {doc.file_type}</div>
+                    <div className="course-meta" style={{ marginTop: "8px", flexWrap: "wrap" }}>
+                      <span className={`badge ${doc.is_published ? "badge-success" : "badge-muted"}`}>
+                        {doc.is_published ? "Publié" : "Masqué"}
+                      </span>
+                      <span className={`badge ${doc.can_view ? "badge-primary" : "badge-muted"}`}>
+                        {doc.can_view ? "Consultable" : "Verrouillé"}
+                      </span>
+                      <span className={`badge ${doc.restricted_to_enrolled_students ? "badge-muted" : "badge-primary"}`}>
+                        {doc.restricted_to_enrolled_students ? "Réservé aux inscrits" : "Ouvert aux connectés"}
+                      </span>
+                    </div>
+                    {(doc.available_from || doc.available_until) && (
+                      <div className="item-sub" style={{ marginTop: "6px" }}>
+                        Disponible
+                        {doc.available_from ? ` à partir du ${new Date(doc.available_from).toLocaleString("fr-FR")}` : ""}
+                        {doc.available_until ? ` jusqu'au ${new Date(doc.available_until).toLocaleString("fr-FR")}` : ""}
+                      </div>
+                    )}
                   </div>
-                  <div className="item-sub">Type : {doc.file_type}</div>
                 </div>
-                <button className="btn btn-danger btn-icon" onClick={() => handleDeleteDoc(doc.id)} aria-label="Supprimer">
-                  <Icon name="trash" size={15} />
-                </button>
+
+                <div className="right" style={{ marginTop: "12px" }}>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => openPermissionsModal(doc)}
+                    type="button"
+                  >
+                    <Icon name="settings" size={15} />
+                    Permissions
+                  </button>
+                  <button
+                    className="btn btn-danger btn-icon"
+                    onClick={() => handleDeleteDoc(doc.id)}
+                    aria-label="Supprimer"
+                    type="button"
+                  >
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         </div>
       </div>
+
+      <Modal
+        open={permissionModalOpen}
+        onClose={closePermissionsModal}
+        title="Permissions du document"
+        subtitle={selectedDocument?.original_filename}
+        icon="settings"
+        size="lg"
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={closePermissionsModal} type="button">
+              Annuler
+            </button>
+            <button
+              className="btn btn-primary"
+              form="document-permissions-form"
+              disabled={savingPermissions || !selectedDocument}
+              type="submit"
+            >
+              {savingPermissions ? <span className="spinner" /> : <Icon name="check" size={15} />}
+              Enregistrer
+            </button>
+          </>
+        }
+      >
+        {permissionDraft && (
+          <form id="document-permissions-form" className="form-stack" onSubmit={handleSavePermissions}>
+            <div className="grid two">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.can_download}
+                  onChange={(e) => updatePermissionDraft("can_download", e.target.checked)}
+                />
+                <span>Peut être téléchargé</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.can_view}
+                  onChange={(e) => updatePermissionDraft("can_view", e.target.checked)}
+                />
+                <span>Peut être consulté</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.can_comment}
+                  onChange={(e) => updatePermissionDraft("can_comment", e.target.checked)}
+                />
+                <span>Peut être commenté</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.can_share}
+                  onChange={(e) => updatePermissionDraft("can_share", e.target.checked)}
+                />
+                <span>Peut être partagé</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.can_print}
+                  onChange={(e) => updatePermissionDraft("can_print", e.target.checked)}
+                />
+                <span>Peut être imprimé</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.is_published}
+                  onChange={(e) => updatePermissionDraft("is_published", e.target.checked)}
+                />
+                <span>Publié aux étudiants</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={permissionDraft.restricted_to_enrolled_students}
+                  onChange={(e) =>
+                    updatePermissionDraft(
+                      "restricted_to_enrolled_students",
+                      e.target.checked
+                    )
+                  }
+                />
+                <span>Réservé aux étudiants inscrits</span>
+              </label>
+            </div>
+
+            <label className="label">Disponible à partir de</label>
+            <input
+              className="input"
+              type="datetime-local"
+              value={permissionDraft.available_from}
+              onChange={(e) => updatePermissionDraft("available_from", e.target.value)}
+            />
+
+            <label className="label">Disponible jusqu&apos;au</label>
+            <input
+              className="input"
+              type="datetime-local"
+              value={permissionDraft.available_until}
+              onChange={(e) => updatePermissionDraft("available_until", e.target.value)}
+            />
+          </form>
+        )}
+      </Modal>
 
       {canAssignStudents && (
         <div className="card" style={{ marginTop: "var(--s5)" }}>

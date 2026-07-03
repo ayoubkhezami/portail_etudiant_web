@@ -40,6 +40,7 @@ export default function HomePage() {
   const [courses, setCourses] = useState([]);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState(null);
+  const [selectedChatDocumentId, setSelectedChatDocumentId] = useState("");
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -77,6 +78,28 @@ export default function HomePage() {
       const courseList = await getCourses();
       setCourses(courseList);
 
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const courseId = params.get("course");
+        const documentId = params.get("document");
+        const targetPage = params.get("mode") === "chat" ? "chat" : params.get("page");
+        if (courseId) {
+          const targetCourse = courseList.find(
+            (course) => String(course.id) === String(courseId)
+          );
+          if (targetCourse) {
+            setSelectedCourse(targetCourse);
+            setSelectedChatDocumentId(documentId ? String(documentId) : "");
+            if (targetPage === "chat" || documentId) {
+              setPage("chat");
+            } else {
+              setPage("course");
+            }
+            return;
+          }
+        }
+      }
+
       setPage("dashboard");
     } catch (error) {
       logoutApi();
@@ -100,13 +123,16 @@ export default function HomePage() {
 
     if (nextPage === "course" || nextPage === "course-manage") {
       if (payload) {
-        setSelectedCourse(payload);
-        pushRecentCourse(payload);
+        const course = payload.course || payload;
+        setSelectedCourse(course);
+        setSelectedChatDocumentId("");
+        pushRecentCourse(course);
       }
     }
 
     if (nextPage === "chat" && payload) {
-      setSelectedCourse(payload);
+      setSelectedCourse(payload.course || payload);
+      setSelectedChatDocumentId(payload.documentId ? String(payload.documentId) : "");
     }
 
     if (nextPage === "event") {
@@ -184,7 +210,13 @@ export default function HomePage() {
             <AdminCoursesPage onNavigate={handleNavigate} user={user} />
           )}
 
-          {page === "chat" && <ChatPage courses={courses} user={user} />}
+          {page === "chat" && (
+            <ChatPage
+              courses={courses}
+              user={user}
+              initialDocumentId={selectedChatDocumentId}
+            />
+          )}
 
           {page === "admin-assign-course" && (
             <AdminAssignCoursePage onNavigate={handleNavigate} user={user} />

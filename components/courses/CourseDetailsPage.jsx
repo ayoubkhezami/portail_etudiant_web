@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Icon from "@/components/ui/Icon";
 import UploadZone from "@/components/ui/UploadZone";
 import AIResultModal from "@/components/ai/AIResultModal";
-import { getCourseDocuments, uploadDocument } from "@/lib/documents";
+import {
+  getCourseDocuments,
+  uploadDocument,
+  downloadDocument,
+  openDocumentPreview,
+} from "@/lib/documents";
 import { getExercises } from "@/lib/exercises";
 import {
   summarizeCourse,
@@ -43,20 +48,20 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
 
   const canManage = canManageCourse(user, course);
 
-  useEffect(() => {
-    if (!course?.id) return;
-    loadDocuments();
-    getExercises(course.id).then(setExercises);
-  }, [course?.id]);
-
-  async function loadDocuments() {
+  const loadDocuments = useCallback(async function loadDocuments() {
     try {
       const data = await getCourseDocuments(course.id);
       setDocuments(data);
     } catch {
       setDocuments([]);
     }
-  }
+  }, [course?.id]);
+
+  useEffect(() => {
+    if (!course?.id) return;
+    loadDocuments();
+    getExercises(course.id).then(setExercises);
+  }, [course?.id, loadDocuments]);
 
   async function handleStudentUpload(file) {
     try {
@@ -66,6 +71,57 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
     } catch (err) {
       setToast({ kind: "err", text: err?.message || "Échec du dépôt." });
       throw err;
+    }
+  }
+
+  async function handleDownloadDocument(doc) {
+    try {
+      await downloadDocument(doc.id, doc.original_filename);
+      setToast({
+        kind: "ok",
+        text: `Téléchargement lancé pour « ${doc.original_filename} ».`,
+      });
+    } catch (err) {
+      setToast({ kind: "err", text: err?.message || "Téléchargement impossible." });
+    }
+  }
+
+  async function handleCommentDocument(doc) {
+    onNavigate("chat", { course, documentId: doc.id });
+  }
+
+  async function handleShareDocument(doc) {
+    try {
+      const shareUrl = new URL(window.location.href);
+      shareUrl.searchParams.set("page", "chat");
+      shareUrl.searchParams.set("course", String(course.id));
+      shareUrl.searchParams.set("document", String(doc.id));
+      shareUrl.searchParams.set("mode", "chat");
+
+      const shareText = [
+        course.title,
+        doc.original_filename,
+        shareUrl.toString(),
+      ].join("\n");
+      await navigator.clipboard.writeText(shareText);
+      setToast({
+        kind: "ok",
+        text: `Lien du document « ${doc.original_filename} » copié.`,
+      });
+    } catch {
+      setToast({ kind: "err", text: "Impossible de copier le lien." });
+    }
+  }
+
+  async function handlePrintDocument(doc) {
+    try {
+      await openDocumentPreview(doc.id);
+      setToast({
+        kind: "ok",
+        text: `Aperçu du document « ${doc.original_filename} » ouvert.`,
+      });
+    } catch (err) {
+      setToast({ kind: "err", text: err?.message || "Impossible d'ouvrir le document." });
     }
   }
 
@@ -158,13 +214,61 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
           ) : (
             <div className="listbox">
               {documents.map((doc) => (
-                <div className="item" key={doc.id} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  <span className="doc-ic"><Icon name="file" size={16} /></span>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="item-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {doc.original_filename}
+                <div className="item" key={doc.id}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <span className="doc-ic"><Icon name="file" size={16} /></span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="item-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {doc.original_filename}
+                      </div>
+                      <div className="item-sub">Type : {doc.file_type}</div>
                     </div>
-                    <div className="item-sub">Type : {doc.file_type}</div>
+                  </div>
+
+                  <div className="right" style={{ marginTop: "10px", flexWrap: "wrap" }}>
+                    {(doc.can_download || !isStudent(user)) && (
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        onClick={() => handleDownloadDocument(doc)}
+                      >
+                        <Icon name="download" size={15} />
+                        Télécharger
+                      </button>
+                    )}
+
+                    {isStudent(user) && doc.can_comment && (
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        onClick={() => handleCommentDocument(doc)}
+                      >
+                        <Icon name="chat" size={15} />
+                        Commenter
+                      </button>
+                    )}
+
+                    {isStudent(user) && doc.can_share && (
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        onClick={() => handleShareDocument(doc)}
+                      >
+                        <Icon name="share" size={15} />
+                        Partager
+                      </button>
+                    )}
+
+                    {isStudent(user) && doc.can_print && (
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        onClick={() => handlePrintDocument(doc)}
+                      >
+                        <Icon name="print" size={15} />
+                        Aperçu / imprimer
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -190,7 +294,7 @@ export default function CourseDetailsPage({ course, user, onBack, onNavigate }) 
           </div>
 
           <p className="muted" style={{ fontSize: "13px", lineHeight: 1.5 }}>
-            Générez du contenu d'étude à partir de ce cours. Le résultat s'ouvre
+            Générez du contenu d&apos;étude à partir de ce cours. Le résultat s&apos;ouvre
             dans une fenêtre dédiée.
           </p>
 
