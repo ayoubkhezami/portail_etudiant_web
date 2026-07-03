@@ -8,6 +8,9 @@ import {
   getCourseDocuments,
   uploadDocument,
   deleteDocument,
+  updateDocumentPermissions,
+  getDocumentComments,
+  toDateTimeLocalValue,
 } from "@/lib/documents";
 import { updateCourse } from "@/lib/courses";
 import { getExercises, saveExercise, deleteExercise } from "@/lib/exercises";
@@ -21,6 +24,182 @@ import { canManageCourse, isTeacher } from "@/lib/permissions";
 
 const EMPTY_EX = { title: "", description: "", difficulty: "medium", due_date: "" };
 const EMPTY_META = { title: "", code: "", description: "", is_active: true };
+const DEFAULT_PERMISSIONS = {
+  can_download: true,
+  can_view: true,
+  can_comment: true,
+  can_share: false,
+  can_print: false,
+  is_published: true,
+  available_from: "",
+  available_until: "",
+  restricted_to_enrolled_students: true,
+};
+
+function buildPermissionDraft(doc) {
+  return {
+    can_download: doc.can_download ?? true,
+    can_view: doc.can_view ?? true,
+    can_comment: doc.can_comment ?? true,
+    can_share: doc.can_share ?? false,
+    can_print: doc.can_print ?? false,
+    is_published: doc.is_published ?? true,
+    available_from: toDateTimeLocalValue(doc.available_from),
+    available_until: toDateTimeLocalValue(doc.available_until),
+    restricted_to_enrolled_students:
+      doc.restricted_to_enrolled_students ?? true,
+  };
+}
+
+function buildPermissionDraftsFromDocuments(documents) {
+  return documents.reduce((acc, doc) => {
+    acc[doc.id] = buildPermissionDraft(doc);
+    return acc;
+  }, {});
+}
+
+function PermissionToggle({ label, checked, onChange, disabled = false }) {
+  return (
+    <label className="checkbox-row" style={{ justifyContent: "space-between", width: "100%" }}>
+      <span>{label}</span>
+      <input type="checkbox" checked={checked} onChange={onChange} disabled={disabled} />
+    </label>
+  );
+}
+
+function DocumentPermissionsCard({
+  doc,
+  draft,
+  onChange,
+  onSave,
+  saving,
+  onDelete,
+  onViewComments,
+}) {
+  if (!draft) return null;
+
+  const disabled = saving;
+
+  return (
+    <div className="item" key={doc.id} style={{ display: "grid", gap: "12px" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="item-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {doc.original_filename}
+          </div>
+          <div className="item-sub">
+            Type : {doc.file_type} · ID : {doc.id}
+          </div>
+        </div>
+        <div className="right" style={{ alignItems: "center" }}>
+          <button
+            className="btn"
+            onClick={() => onViewComments(doc)}
+            type="button"
+          >
+            <Icon name="chat" size={15} />
+            Voir commentaires
+          </button>
+          <button
+            className="btn btn-primary"
+            onClick={() => onSave(doc)}
+            disabled={disabled}
+            type="button"
+          >
+            {saving ? <span className="spinner" /> : <Icon name="check" size={15} />}
+            Enregistrer
+          </button>
+          <button
+            className="btn btn-danger btn-icon"
+            onClick={() => onDelete(doc.id)}
+            aria-label="Supprimer"
+            type="button"
+            disabled={disabled}
+          >
+            <Icon name="trash" size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="grid two" style={{ gap: "16px" }}>
+        <div className="kv">
+          <PermissionToggle
+            label="Téléchargement autorisé"
+            checked={draft.can_download}
+            disabled={disabled}
+            onChange={(e) => onChange(doc.id, { can_download: e.target.checked })}
+          />
+          <PermissionToggle
+            label="Consultation autorisée"
+            checked={draft.can_view}
+            disabled={disabled}
+            onChange={(e) => onChange(doc.id, { can_view: e.target.checked })}
+          />
+          <PermissionToggle
+            label="Commentaires autorisés"
+            checked={draft.can_comment}
+            disabled={disabled}
+            onChange={(e) => onChange(doc.id, { can_comment: e.target.checked })}
+          />
+          <PermissionToggle
+            label="Partage autorisé"
+            checked={draft.can_share}
+            disabled={disabled}
+            onChange={(e) => onChange(doc.id, { can_share: e.target.checked })}
+          />
+          <PermissionToggle
+            label="Impression autorisée"
+            checked={draft.can_print}
+            disabled={disabled}
+            onChange={(e) => onChange(doc.id, { can_print: e.target.checked })}
+          />
+        </div>
+
+        <div className="kv">
+          <PermissionToggle
+            label="Publié"
+            checked={draft.is_published}
+            disabled={disabled}
+            onChange={(e) => onChange(doc.id, { is_published: e.target.checked })}
+          />
+
+          <div>
+            <label className="label">Disponible depuis</label>
+            <input
+              className="input"
+              type="datetime-local"
+              value={draft.available_from}
+              onChange={(e) => onChange(doc.id, { available_from: e.target.value })}
+              disabled={disabled}
+            />
+          </div>
+
+          <div>
+            <label className="label">Disponible jusqu&apos;au</label>
+            <input
+              className="input"
+              type="datetime-local"
+              value={draft.available_until}
+              onChange={(e) => onChange(doc.id, { available_until: e.target.value })}
+              disabled={disabled}
+            />
+          </div>
+
+          <PermissionToggle
+            label="Réservé aux étudiants inscrits"
+            checked={draft.restricted_to_enrolled_students}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange(doc.id, {
+                restricted_to_enrolled_students: e.target.checked,
+              })
+            }
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function metaReducer(state, action) {
   switch (action.type) {
@@ -36,6 +215,13 @@ function metaReducer(state, action) {
 export default function CourseManagePage({ course, user, onBack, onSaved }) {
   const [meta, dispatchMeta] = useReducer(metaReducer, EMPTY_META);
   const [documents, setDocuments] = useState([]);
+  const [permissionDrafts, setPermissionDrafts] = useState({});
+  const [savingPermissionsId, setSavingPermissionsId] = useState(null);
+  const [commentsModalOpen, setCommentsModalOpen] = useState(false);
+  const [commentsModalDoc, setCommentsModalDoc] = useState(null);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState("");
+  const [comments, setComments] = useState([]);
   const [exercises, setExercises] = useState([]);
   const [students, setStudents] = useState([]);
   const [enrollments, setEnrollments] = useState([]);
@@ -64,9 +250,12 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
 
   const loadDocuments = useCallback(async function loadDocuments() {
     try {
-      setDocuments(await getCourseDocuments(course.id));
+      const nextDocuments = await getCourseDocuments(course.id);
+      setDocuments(nextDocuments);
+      setPermissionDrafts(buildPermissionDraftsFromDocuments(nextDocuments));
     } catch {
       setDocuments([]);
+      setPermissionDrafts({});
     }
   }, [course?.id]);
 
@@ -114,6 +303,7 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
         if (cancelled) return;
 
         setDocuments(documentsData);
+        setPermissionDrafts(buildPermissionDraftsFromDocuments(documentsData));
         setExercises(exercisesData);
 
         if (canAssignStudents) {
@@ -125,6 +315,7 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
       } catch {
         if (cancelled) return;
         setDocuments([]);
+        setPermissionDrafts({});
         setExercises([]);
       }
     });
@@ -188,6 +379,57 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
       await loadDocuments();
     } catch (err) {
       showToast(err?.message || "Erreur de suppression.", "err");
+    }
+  }
+
+  function handlePermissionDraftChange(docId, patch) {
+    setPermissionDrafts((prev) => ({
+      ...prev,
+      [docId]: {
+        ...DEFAULT_PERMISSIONS,
+        ...(prev[docId] || {}),
+        ...patch,
+      },
+    }));
+  }
+
+  async function handleSavePermissions(doc) {
+    const draft = permissionDrafts[doc.id] || buildPermissionDraft(doc);
+
+    try {
+      setSavingPermissionsId(doc.id);
+      const response = await updateDocumentPermissions(doc.id, draft);
+      const updated = response?.document;
+
+      if (updated) {
+        setDocuments((prev) =>
+          prev.map((item) => (Number(item.id) === Number(doc.id) ? updated : item))
+        );
+      }
+
+      clearCourseAICache(course.id); // permissions changed → cached AI sources may be stale
+      showToast("Permissions du document mises à jour.", "ok");
+    } catch (err) {
+      showToast(err?.message || "Erreur lors de la mise à jour des permissions.", "err");
+    } finally {
+      setSavingPermissionsId(null);
+    }
+  }
+
+  async function handleViewComments(doc) {
+    setCommentsModalDoc(doc);
+    setCommentsModalOpen(true);
+    setCommentsLoading(true);
+    setCommentsError("");
+    setComments([]);
+
+    try {
+      const data = await getDocumentComments(doc.id);
+      setComments(data);
+    } catch (err) {
+      setCommentsError(err?.message || "Impossible de charger les commentaires.");
+    } finally {
+      setCommentsLoading(false);
     }
   }
 
@@ -368,18 +610,16 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
               <p className="muted">Aucun document. Importez-en un ci-dessus.</p>
             )}
             {documents.map((doc) => (
-              <div className="item" key={doc.id} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <span className="doc-ic"><Icon name="file" size={16} /></span>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="item-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {doc.original_filename}
-                  </div>
-                  <div className="item-sub">Type : {doc.file_type}</div>
-                </div>
-                <button className="btn btn-danger btn-icon" onClick={() => handleDeleteDoc(doc.id)} aria-label="Supprimer">
-                  <Icon name="trash" size={15} />
-                </button>
-              </div>
+              <DocumentPermissionsCard
+                key={doc.id}
+                doc={doc}
+                draft={permissionDrafts[doc.id]}
+                onChange={handlePermissionDraftChange}
+                onSave={handleSavePermissions}
+                saving={savingPermissionsId === doc.id}
+                onDelete={handleDeleteDoc}
+                onViewComments={handleViewComments}
+              />
             ))}
           </div>
         </div>
@@ -585,6 +825,51 @@ export default function CourseManagePage({ course, user, onBack, onSaved }) {
             onChange={(e) => setExForm({ ...exForm, due_date: e.target.value })}
           />
         </form>
+      </Modal>
+
+      <Modal
+        open={commentsModalOpen}
+        onClose={() => setCommentsModalOpen(false)}
+        title={commentsModalDoc ? `Commentaires - ${commentsModalDoc.original_filename}` : "Commentaires"}
+        subtitle={commentsModalDoc ? `Type : ${commentsModalDoc.file_type}` : undefined}
+        icon="chat"
+        size="xl"
+        footer={
+          <button className="btn btn-ghost" onClick={() => setCommentsModalOpen(false)} type="button">
+            Fermer
+          </button>
+        }
+      >
+        {commentsLoading ? (
+          <div className="empty-state" style={{ padding: "var(--s5)" }}>
+            <span className="spinner" />
+            <p className="muted">Chargement des commentaires...</p>
+          </div>
+        ) : commentsError ? (
+          <div className="empty-state" style={{ padding: "var(--s5)" }}>
+            <span className="ic"><Icon name="alert" size={24} /></span>
+            <p className="muted">{commentsError}</p>
+          </div>
+        ) : comments.length === 0 ? (
+          <div className="empty-state" style={{ padding: "var(--s5)" }}>
+            <span className="ic"><Icon name="chat" size={24} /></span>
+            <p className="muted">Aucun commentaire pour ce document.</p>
+          </div>
+        ) : (
+          <div className="comment-list">
+            {comments.map((comment) => (
+              <article className="comment-item" key={comment.id}>
+                <div className="comment-item-head">
+                  <strong>{comment.author?.full_name || "Utilisateur"}</strong>
+                  <span className="comment-date">
+                    {comment.created_at ? new Date(comment.created_at).toLocaleString() : ""}
+                  </span>
+                </div>
+                <p className="comment-content">{comment.content}</p>
+              </article>
+            ))}
+          </div>
+        )}
       </Modal>
     </section>
   );

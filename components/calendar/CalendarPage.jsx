@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -28,10 +28,6 @@ const VIEW_OPTIONS = [
   { key: "timeGridDay", label: "Jour", icon: "square" },
 ];
 
-function eventTypeLabel(type) {
-  return EVENT_TYPES[type]?.label || type || "Événement";
-}
-
 function extractProfessorName(description = "") {
   const match = description?.match(/^Professeur:\s*(.+)$/m);
   return match ? match[1] : "";
@@ -41,9 +37,9 @@ function cleanDescription(description = "") {
   return description?.replace(/^Professeur:\s*.+$/m, "")?.trim();
 }
 
-function buildDescription(professorName, description) {
+function buildDescription(teacherName, description) {
   const parts = [];
-  if (professorName?.trim()) parts.push(`Professeur: ${professorName.trim()}`);
+  if (teacherName?.trim()) parts.push(`Professeur: ${teacherName.trim()}`);
   if (description?.trim()) parts.push(description.trim());
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
@@ -60,13 +56,10 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
   const [loading, setLoading] = useState(false);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showTeacherSuggestions, setShowTeacherSuggestions] = useState(false);
 
   const canManage = canManageCalendar(user);
-
   const [form, setForm] = useState({
     title: "",
-    professor_name: "",
     description: "",
     event_type: "lecture",
     start_datetime: "",
@@ -91,26 +84,23 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
           description: cleanDescription(event.description || ""),
           professor_name: professorName,
           event_type: event.event_type,
+          teacher_id: event.teacher_id,
           course_id: event.course_id,
+          user_id: event.user_id,
         },
       };
     });
   }, [events]);
 
-  const filteredTeachers = useMemo(() => {
-    const query = form.professor_name.trim().toLowerCase();
-    if (!query) return teachers;
-    return teachers.filter((teacher) => {
-      const fullName = teacher.full_name?.toLowerCase() || "";
-      const email = teacher.email?.toLowerCase() || "";
-      const username = teacher.username?.toLowerCase() || "";
-      return (
-        fullName.includes(query) ||
-        email.includes(query) ||
-        username.includes(query)
-      );
-    });
-  }, [teachers, form.professor_name]);
+  const selectedCourse = useMemo(() => {
+    if (!form.course_id) return null;
+    return courses.find((course) => String(course.id) === String(form.course_id)) || null;
+  }, [courses, form.course_id]);
+
+  const selectedCourseTeacher = useMemo(() => {
+    if (!selectedCourse) return null;
+    return teachers.find((teacher) => String(teacher.id) === String(selectedCourse.teacher_id)) || null;
+  }, [selectedCourse, teachers]);
 
   function showMessage(text, type = "ok") {
     setKind(type);
@@ -120,14 +110,12 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
   function resetForm() {
     setForm({
       title: "",
-      professor_name: "",
       description: "",
       event_type: "lecture",
       start_datetime: "",
       end_datetime: "",
       course_id: "",
     });
-    setShowTeacherSuggestions(false);
   }
 
   function openCreateModal(initialDate = null) {
@@ -155,7 +143,7 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
     calendarRef.current?.getApi().changeView(key);
   }
 
-  async function loadEvents() {
+  const loadEvents = useCallback(async function loadEvents() {
     try {
       setLoading(true);
       setMessage("");
@@ -166,21 +154,27 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  async function loadTeachers() {
+  const loadTeachers = useCallback(async function loadTeachers() {
     try {
       const data = await getUsers();
       setTeachers(data.filter((u) => u.role === "teacher"));
     } catch {
       /* non-blocking: teacher list is optional */
     }
-  }
+  }, []);
 
   useEffect(() => {
-    loadEvents();
-    if (canManage) loadTeachers();
-  }, [canManage]);
+    async function init() {
+      await loadEvents();
+      if (canManage) {
+        await loadTeachers();
+      }
+    }
+
+    void init();
+  }, [canManage, loadEvents, loadTeachers]);
 
   async function handleCreateEvent(e) {
     e.preventDefault();
@@ -190,16 +184,19 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
       return;
     }
 
+    const selectedCourseId = form.course_id ? Number(form.course_id) : null;
+
     try {
       const payload = {
         title: form.title,
-        description: buildDescription(form.professor_name, form.description),
+        description: buildDescription(selectedCourseTeacher?.full_name || "", form.description),
         event_type: form.event_type,
         start_datetime: new Date(form.start_datetime).toISOString(),
         end_datetime: form.end_datetime
           ? new Date(form.end_datetime).toISOString()
           : null,
-        course_id: form.course_id ? Number(form.course_id) : null,
+        teacher_id: selectedCourse?.teacher_id || null,
+        course_id: selectedCourseId,
       };
 
       await createEvent(payload);
@@ -221,13 +218,10 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
       professor_name: info.event.extendedProps.professor_name,
       event_type: info.event.extendedProps.event_type,
       description: info.event.extendedProps.description,
+      teacher_id: info.event.extendedProps.teacher_id,
       course_id: info.event.extendedProps.course_id,
+      user_id: info.event.extendedProps.user_id,
     });
-  }
-
-  function selectTeacher(teacher) {
-    setForm({ ...form, professor_name: teacher.full_name });
-    setShowTeacherSuggestions(false);
   }
 
   return (
@@ -318,114 +312,93 @@ export default function CalendarPage({ courses = [], user = null, onOpenEvent })
         icon="calendar"
       >
         <form className="form-stack" onSubmit={handleCreateEvent}>
-              <label className="label">Titre</label>
-              <input
-                className="input"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="Examen, devoir, séance..."
-                required
-              />
+          <label className="label">Titre</label>
+          <input
+            className="input"
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            placeholder="Examen, devoir, séance..."
+            required
+          />
 
-              <label className="label">Nom du professeur</label>
-              <div className="teacher-search">
-                <input
-                  className="input"
-                  value={form.professor_name}
-                  onFocus={() => setShowTeacherSuggestions(true)}
-                  onChange={(e) => {
-                    setForm({ ...form, professor_name: e.target.value });
-                    setShowTeacherSuggestions(true);
-                  }}
-                  placeholder="Rechercher un professeur..."
-                />
+          <label className="label">Cours (optionnel)</label>
+          <select
+            className="input select"
+            value={form.course_id}
+            onChange={(e) => setForm({ ...form, course_id: e.target.value })}
+          >
+            <option value="">
+              Aucun cours associé
+            </option>
+            {courses.map((course) => {
+              const courseTeacher =
+                teachers.find((teacher) => String(teacher.id) === String(course.teacher_id)) || null;
 
-                {showTeacherSuggestions && filteredTeachers.length > 0 && (
-                  <div className="teacher-suggestions">
-                    {filteredTeachers.map((teacher) => (
-                      <button
-                        key={teacher.id}
-                        type="button"
-                        className="teacher-suggestion"
-                        onClick={() => selectTeacher(teacher)}
-                      >
-                        <span>{teacher.full_name}</span>
-                        <small>{teacher.email}</small>
-                      </button>
-                    ))}
-                  </div>
-                )}
+              return (
+                <option key={course.id} value={course.id}>
+                  {course.title} - {course.code}
+                  {courseTeacher ? ` - ${courseTeacher.full_name}` : ""}
+                </option>
+              );
+            })}
+          </select>
 
-                {showTeacherSuggestions &&
-                  form.professor_name &&
-                  filteredTeachers.length === 0 && (
-                    <div className="teacher-suggestions">
-                      <div className="teacher-empty">Aucun professeur trouvé.</div>
-                    </div>
-                  )}
+          {selectedCourse && (
+            <div className="item">
+              <div className="item-title">{selectedCourse.title}</div>
+              <div className="item-sub">
+                Teacher: {selectedCourseTeacher ? selectedCourseTeacher.full_name : "Aucun teacher"}
               </div>
+            </div>
+          )}
 
-              <label className="label">Type</label>
-              <select
-                className="input select"
-                value={form.event_type}
-                onChange={(e) => setForm({ ...form, event_type: e.target.value })}
-              >
-                <option value="lecture">Séance</option>
-                <option value="assignment">Devoir</option>
-                <option value="exam">Examen</option>
-                <option value="meeting">Réunion</option>
-              </select>
+          <label className="label">Type</label>
+          <select
+            className="input select"
+            value={form.event_type}
+            onChange={(e) => setForm({ ...form, event_type: e.target.value })}
+          >
+            <option value="lecture">Séance</option>
+            <option value="assignment">Devoir</option>
+            <option value="exam">Examen</option>
+            <option value="meeting">Réunion</option>
+          </select>
 
-              <label className="label">Cours</label>
-              <select
-                className="input select"
-                value={form.course_id}
-                onChange={(e) => setForm({ ...form, course_id: e.target.value })}
-              >
-                <option value="">Sans cours</option>
-                {courses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.title} - {course.code}
-                  </option>
-                ))}
-              </select>
+          <label className="label">Début</label>
+          <input
+            className="input"
+            type="datetime-local"
+            value={form.start_datetime}
+            onChange={(e) => setForm({ ...form, start_datetime: e.target.value })}
+            required
+          />
 
-              <label className="label">Début</label>
-              <input
-                className="input"
-                type="datetime-local"
-                value={form.start_datetime}
-                onChange={(e) => setForm({ ...form, start_datetime: e.target.value })}
-                required
-              />
+          <label className="label">Fin</label>
+          <input
+            className="input"
+            type="datetime-local"
+            value={form.end_datetime}
+            onChange={(e) => setForm({ ...form, end_datetime: e.target.value })}
+          />
 
-              <label className="label">Fin</label>
-              <input
-                className="input"
-                type="datetime-local"
-                value={form.end_datetime}
-                onChange={(e) => setForm({ ...form, end_datetime: e.target.value })}
-              />
+          <label className="label">Description</label>
+          <textarea
+            className="input textarea"
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="Détails de l'événement..."
+          />
 
-              <label className="label">Description</label>
-              <textarea
-                className="input textarea"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Détails de l'événement..."
-              />
-
-              <div className="modal-actions">
-                <button className="btn" type="button" onClick={closeCreateModal}>
-                  Annuler
-                </button>
-                <button className="btn btn-primary" type="submit">
-                  <Icon name="check" size={15} />
-                  Créer l'événement
-                </button>
-              </div>
-            </form>
+          <div className="modal-actions">
+            <button className="btn" type="button" onClick={closeCreateModal}>
+              Annuler
+            </button>
+            <button className="btn btn-primary" type="submit">
+              <Icon name="check" size={15} />
+              Créer l&apos;événement
+            </button>
+          </div>
+        </form>
       </Modal>
     </section>
   );

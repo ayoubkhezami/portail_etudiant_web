@@ -22,12 +22,14 @@ import {
   getCourseDocuments,
   uploadDocument,
   deleteDocument,
+  isDocumentVisibleToStudent,
 } from "@/lib/documents";
 import Icon from "@/components/ui/Icon";
 import UploadZone from "@/components/ui/UploadZone";
 import AIResultModal from "@/components/ai/AIResultModal";
 import Markdown from "@/components/ui/Markdown";
 import { getCachedAI, setCachedAI, clearCourseAICache } from "@/lib/aiCache";
+import { isStudent } from "@/lib/permissions";
 
 function SourcesPanel({
   courses,
@@ -474,6 +476,11 @@ export default function ChatPage({ courses = [], user = null }) {
     );
   }, [courses, selectedCourseId]);
 
+  const accessibleDocuments = useMemo(() => {
+    if (!isStudent(user)) return documents;
+    return documents.filter((doc) => isDocumentVisibleToStudent(doc) && doc.can_view);
+  }, [documents, user]);
+
   // Selected documents passed to the AI API as a `document_ids` array.
   // Empty → whole course.
   const aiDocumentIds = selectedDocIds.map(Number);
@@ -489,7 +496,7 @@ export default function ChatPage({ courses = [], user = null }) {
 
   function toggleDocument(id) {
     const key = String(id);
-    const allIds = documents.map((d) => String(d.id));
+    const allIds = accessibleDocuments.map((d) => String(d.id));
 
     setSelectedDocIds((prev) => {
       // Empty selection means "all", so expand it before toggling one off.
@@ -502,6 +509,17 @@ export default function ChatPage({ courses = [], user = null }) {
       return next;
     });
   }
+
+  useEffect(() => {
+    if (selectedDocIds.length === 0) return;
+
+    const allowedIds = new Set(accessibleDocuments.map((doc) => String(doc.id)));
+    setSelectedDocIds((prev) => {
+      const next = prev.filter((id) => allowedIds.has(id));
+      if (next.length === prev.length) return prev;
+      return next;
+    });
+  }, [accessibleDocuments]);
 
   function showMessage(text, type = "ok") {
     setKind(type);
@@ -790,7 +808,7 @@ async function handleSend(e) {
         <SourcesPanel
           courses={courses}
           selectedCourseId={selectedCourseId}
-          documents={documents}
+          documents={accessibleDocuments}
           selectedDocIds={selectedDocIds}
           onCourseChange={handleCourseChange}
           onToggleAll={toggleAll}

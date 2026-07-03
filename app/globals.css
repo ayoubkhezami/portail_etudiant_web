@@ -2325,6 +2325,143 @@ select.input,
   width: min(760px, 100%);
 }
 
+.resource-card {
+  display: grid;
+  gap: var(--s4);
+}
+
+.resource-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.resource-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+
+.resource-preview-frame {
+  width: 100%;
+  min-height: 65vh;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.resource-preview-text {
+  min-height: 45vh;
+  max-height: 65vh;
+  overflow: auto;
+  padding: var(--s4);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.resource-comments {
+  margin-top: var(--s5);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--stroke);
+  display: grid;
+  gap: var(--s4);
+}
+
+.resource-comments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.comment-list {
+  display: grid;
+  gap: var(--s3);
+}
+
+.comment-item {
+  padding: var(--s4);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.comment-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  font-size: 13px;
+  margin-bottom: var(--s2);
+}
+
+.comment-date {
+  color: var(--muted-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.comment-content {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.comment-form {
+  display: grid;
+  gap: var(--s3);
+}
+
+.resource-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .resource-print-scope,
+  .resource-print-scope * {
+    visibility: visible !important;
+  }
+
+  .resource-print-scope {
+    position: fixed;
+    inset: 0;
+    background: #fff;
+    color: #000;
+    padding: 20px;
+  }
+
+  .resource-print-scope .modal-head .btn-icon,
+  .resource-print-scope .modal-actions,
+  .resource-print-scope .no-print {
+    display: none !important;
+  }
+
+  .resource-preview-frame {
+    min-height: 95vh;
+    border: 0;
+  }
+
+  .resource-preview-text {
+    min-height: auto;
+    max-height: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: #000;
+  }
+}
+
 .card-title-icon .ic.tone-danger {
   background: var(--danger-soft);
   color: var(--danger);
